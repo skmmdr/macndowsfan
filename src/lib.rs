@@ -5,5 +5,6 @@ pub mod ffi;
 pub mod machine;
 pub mod sensors;
 pub mod smc;
+pub mod sysmon;
 pub mod win;
 pub mod worker;

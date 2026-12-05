@@ -1,6 +1,7 @@
-﻿// ignore_for_file: deprecated_member_use
+// ignore_for_file: deprecated_member_use
 
 import 'dart:async';
+import 'dart:ffi' show Pointer, Void, nullptr;
 import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/material.dart';
@@ -50,7 +51,7 @@ class MacsFanApp extends StatefulWidget {
 }
 
 class _MacsFanAppState extends State<MacsFanApp> {
-  CoreApi? _api;
+  String? _version;
   MonitorController? _controller;
   TrayService? _tray;
   String? _error;
@@ -58,6 +59,7 @@ class _MacsFanAppState extends State<MacsFanApp> {
   bool _switchingWindow = false;
   bool _wasMaximized = false;
   Rect? _dashboardBounds;
+  Future<void> _prefsWrite = Future<void>.value();
   String? _widgetSensor;
   int _widgetSize = 0;
   Offset? _widgetPos;
@@ -71,7 +73,10 @@ class _MacsFanAppState extends State<MacsFanApp> {
     _widgetSize = prefs.sizeIndex.clamp(0, compactSizes.length - 1);
     _widgetSensor = prefs.sensorKey;
     // Ignore an off-screen sentinel (e.g. the minimized-window rect).
-    if (prefs.x != null && prefs.y != null && prefs.x! > -10000 && prefs.y! > -10000) {
+    if (prefs.x != null &&
+        prefs.y != null &&
+        prefs.x! > -10000 &&
+        prefs.y! > -10000) {
       _widgetPos = Offset(prefs.x!, prefs.y!);
     }
     _lifecycle = AppLifecycleListener(onExitRequested: _onExitRequested);
@@ -80,22 +85,27 @@ class _MacsFanAppState extends State<MacsFanApp> {
 
   /// Persist the compact widget's prefs. Captures the widget's current
   /// top-left first, so dragging then expanding/hiding keeps the position.
-  Future<void> _saveWidgetPrefs() async {
-    Offset? pos = _widgetPos;
-    if (_compact) {
-      final bounds = await windowManager.getBounds();
-      pos = bounds.topLeft;
-      if (mounted) _widgetPos = pos;
-    }
-    WidgetPrefs(
-      sizeIndex: _widgetSize,
-      sensorKey: _widgetSensor,
-      x: pos?.dx,
-      y: pos?.dy,
-    ).save();
+  Future<void> _saveWidgetPrefs() {
+    return _prefsWrite = _prefsWrite.then((_) async {
+      if (_compact) {
+        try {
+          final pos = (await windowManager.getBounds()).topLeft;
+          if (pos.dx > -10000 && pos.dy > -10000) _widgetPos = pos;
+        } catch (error) {
+          debugPrint('widget bounds unavailable: $error');
+        }
+      }
+      WidgetPrefs(
+        sizeIndex: _widgetSize,
+        sensorKey: _widgetSensor,
+        x: _widgetPos?.dx,
+        y: _widgetPos?.dy,
+      ).save();
+    });
   }
 
   Future<AppExitResponse> _onExitRequested() async {
+    if (_compact) await _saveWidgetPrefs();
     if (_controller != null && !_controller!.prepareExit()) {
       await _tray?.showWindow();
       return AppExitResponse.cancel;
@@ -104,79 +114,138 @@ class _MacsFanAppState extends State<MacsFanApp> {
   }
 
   void _init() {
+    CoreApi? api;
+    Pointer<Void>? handle;
+    MonitorController? controller;
+    TrayService? tray;
     try {
-      final api = CoreApi.open();
-      final handle = api.create();
-      final controller = MonitorController(api, handle);
+      api = CoreApi.open();
+      handle = api.create();
+      if (handle == nullptr) throw StateError('Core returned a null handle');
+      controller = MonitorController(api, handle);
+      final version = api.version();
       controller.start();
 
-      final tray = TrayService(controller);
-      _tray = tray;
-      unawaited(tray.init().catchError((Object error, StackTrace stack) {
-        debugPrint('tray init failed: $error');
-      }));
-
-      if (!mounted) return;
+      if (!mounted) {
+        controller.dispose();
+        return;
+      }
+      tray = TrayService(controller, beforeQuit: _saveWidgetPrefs);
       setState(() {
-        _api = api;
+        _version = version;
         _controller = controller;
+        _tray = tray;
         _error = null;
       });
+      unawaited(
+        tray.init().catchError((Object error, StackTrace stack) {
+          debugPrint('tray init failed: $error');
+        }),
+      );
     } catch (e) {
+      tray?.dispose();
+      if (controller != null) {
+        controller.dispose();
+      } else if (api != null && handle != null && handle != nullptr) {
+        try {
+          api.destroy(handle);
+        } catch (_) {}
+      }
+      if (identical(_tray, tray)) _tray = null;
       if (!mounted) return;
       setState(() => _error = e.toString());
     }
   }
 
   Future<void> _setCompact(bool compact) async {
-    if (_switchingWindow || _compact == compact) return;
+    if (!mounted || _switchingWindow || _compact == compact) return;
     _switchingWindow = true;
+    var windowChanged = false;
     try {
       if (compact) {
+        _dashboardBounds = null;
+        _wasMaximized = false;
         // Never capture bounds from a minimized window: Windows reports the
         // iconic off-screen rect and the widget would end up invisible.
         if (await windowManager.isMinimized()) await windowManager.restore();
         _wasMaximized = await windowManager.isMaximized();
-        if (_wasMaximized) await windowManager.unmaximize();
+        if (_wasMaximized) {
+          windowChanged = true;
+          await windowManager.unmaximize();
+        }
         _dashboardBounds = await windowManager.getBounds();
-        if (!mounted) return;
-        setState(() => _compact = true);
-        final size = compactSizes[_widgetSize];
-        await windowManager.setMinimumSize(
-          Size(compactSizes.first.width, compactSizes.first.height),
-        );
-        await windowManager.setAsFrameless();
-        await windowManager.setResizable(false);
-        await windowManager.setSize(Size(size.width, size.height));
-        final pos = _widgetPos;
-        if (pos != null) await windowManager.setPosition(pos);
-        await windowManager.setAlwaysOnTop(true);
+        windowChanged = true;
+        await _restoreCompactWindow();
       } else {
         // Remember where the widget was before restoring the dashboard.
         await _saveWidgetPrefs();
-        await windowManager.setAlwaysOnTop(false);
-        await windowManager.setTitleBarStyle(TitleBarStyle.normal);
-        await windowManager.setResizable(true);
-        await windowManager.setMinimumSize(const Size(900, 620));
-        if (_dashboardBounds != null) {
-          await windowManager.setBounds(_dashboardBounds);
+        windowChanged = true;
+        await _restoreDashboardWindow();
+      }
+      if (mounted) setState(() => _compact = compact);
+    } catch (error) {
+      debugPrint('window transition failed: $error');
+      if (!windowChanged) return;
+      try {
+        if (compact) {
+          await _restoreDashboardWindow();
+        } else {
+          await _restoreCompactWindow();
         }
-        if (_wasMaximized) await windowManager.maximize();
-        if (!mounted) return;
-        setState(() => _compact = false);
+      } catch (rollbackError) {
+        debugPrint('window transition rollback failed: $rollbackError');
       }
     } finally {
       _switchingWindow = false;
     }
   }
 
-  Future<void> _cycleWidgetSize() async {
-    if (!_compact || _switchingWindow) return;
-    final next = (_widgetSize + 1) % compactSizes.length;
-    setState(() => _widgetSize = next);
-    final size = compactSizes[next];
+  Future<void> _restoreDashboardWindow() async {
+    await windowManager.setAlwaysOnTop(false);
+    await windowManager.setTitleBarStyle(TitleBarStyle.normal);
+    await windowManager.setResizable(true);
+    await windowManager.setMinimumSize(const Size(900, 620));
+    if (_dashboardBounds != null) {
+      await windowManager.setBounds(_dashboardBounds!);
+    }
+    if (_wasMaximized) await windowManager.maximize();
+  }
+
+  Future<void> _restoreCompactWindow() async {
+    if (await windowManager.isMaximized()) await windowManager.unmaximize();
+    final size = compactSizes[_widgetSize];
+    await windowManager.setMinimumSize(
+      Size(compactSizes.first.width, compactSizes.first.height),
+    );
+    await windowManager.setAsFrameless();
+    await windowManager.setResizable(false);
     await windowManager.setSize(Size(size.width, size.height));
-    await _saveWidgetPrefs();
+    final pos = _widgetPos;
+    if (pos != null) await windowManager.setPosition(pos);
+    await windowManager.setAlwaysOnTop(true);
+  }
+
+  Future<void> _cycleWidgetSize() async {
+    if (!mounted || !_compact || _switchingWindow) return;
+    _switchingWindow = true;
+    final previous = _widgetSize;
+    final next = (_widgetSize + 1) % compactSizes.length;
+    try {
+      final size = compactSizes[next];
+      await windowManager.setSize(Size(size.width, size.height));
+      if (mounted) setState(() => _widgetSize = next);
+      await _saveWidgetPrefs();
+    } catch (error) {
+      debugPrint('widget size change failed: $error');
+      try {
+        final size = compactSizes[previous];
+        await windowManager.setSize(Size(size.width, size.height));
+      } catch (rollbackError) {
+        debugPrint('widget size rollback failed: $rollbackError');
+      }
+    } finally {
+      _switchingWindow = false;
+    }
   }
 
   @override
@@ -221,8 +290,8 @@ class _MacsFanAppState extends State<MacsFanApp> {
       );
     }
     final controller = _controller;
-    final api = _api;
-    if (controller == null || api == null) {
+    final version = _version;
+    if (controller == null || version == null) {
       return const Center(child: CircularProgressIndicator(strokeWidth: 2));
     }
     if (_compact) {
@@ -245,7 +314,7 @@ class _MacsFanAppState extends State<MacsFanApp> {
     }
     return Dashboard(
       controller: controller,
-      version: api.version(),
+      version: version,
       onCompact: () => unawaited(_setCompact(true)),
       onQuit: () {
         _tray?.quit();
@@ -291,8 +360,11 @@ class _MissingCore extends StatelessWidget {
                           color: AppColors.amber.withValues(alpha: 0.25),
                         ),
                       ),
-                      child: const Icon(Icons.extension_off_rounded,
-                          color: AppColors.amber, size: 22),
+                      child: const Icon(
+                        Icons.extension_off_rounded,
+                        color: AppColors.amber,
+                        size: 22,
+                      ),
                     ),
                     const SizedBox(width: 14),
                     const Text(
@@ -357,4 +429,3 @@ class _MissingCore extends StatelessWidget {
     );
   }
 }
-

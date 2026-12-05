@@ -59,7 +59,7 @@ pub struct FanReading {
     pub target: Option<f32>,
     pub min_rpm: f32,
     pub max_rpm: f32,
-    pub forced: bool,
+    pub forced: Option<bool>,
     pub controllable: bool,
     pub value_type: String,
     pub mode_key: String,
@@ -163,7 +163,6 @@ impl Machine {
             // A missing per-fan key might be a transient read failure, not
             // evidence that this fan shares F0Md. Never claim restoration
             // until every counted fan's mode can be verified.
-            let shared_mode = false;
             let mut mode_key = None;
             if mode_style == ModeStyle::PerFan {
                 if let Ok(info) = smc.key_info(&key(&format!("F{i}Md"))) {
@@ -176,8 +175,12 @@ impl Machine {
             let name = read_fan_name(&smc, &id).unwrap_or_else(|| format!("Fan {}", i + 1));
 
             // Zero means unavailable, not an inferred hardware limit.
-            let min_rpm = read_number(&smc, &mn).filter(|v| v.is_finite() && *v > 0.0).unwrap_or(0.0);
-            let max_rpm = read_number(&smc, &mx).filter(|v| v.is_finite() && *v > 0.0).unwrap_or(0.0);
+            let min_rpm = read_number(&smc, &mn)
+                .filter(|v| v.is_finite() && *v > 0.0)
+                .unwrap_or(0.0);
+            let max_rpm = read_number(&smc, &mx)
+                .filter(|v| v.is_finite() && *v > 0.0)
+                .unwrap_or(0.0);
 
             fans.push(FanDesc {
                 index: i,
@@ -189,7 +192,7 @@ impl Machine {
                 ac_info,
                 tg_info,
                 mode_key,
-                shared_mode,
+                shared_mode: false,
                 min_rpm,
                 max_rpm,
             });
@@ -199,6 +202,14 @@ impl Machine {
             return Err(SmcError::msg(
                 "no fans detected through SMC (unexpected on iMac14,2)",
             ));
+        }
+
+        for i in 0..fans.len() {
+            let key = fans[i].mode_key.map(|(key, _)| key);
+            fans[i].shared_mode = key.is_some()
+                && fans.iter().enumerate().any(|(j, other)| {
+                    i != j && other.mode_key.map(|(other_key, _)| other_key) == key
+                });
         }
 
         let sensors = sensors::detect(&smc);
@@ -228,10 +239,15 @@ impl Machine {
     }
 
     pub fn sample(&self) -> Snapshot {
+        self.sample_fans(self.sample_temperatures())
+    }
+
+    pub fn sample_fans(&self, temps: Vec<TempReading>) -> Snapshot {
         let mut snap = Snapshot {
             mode_style: self.mode_style.label().to_string(),
             key_count: self.key_count,
             updated_ms: now_ms(),
+            temps,
             ..Default::default()
         };
 
@@ -245,12 +261,16 @@ impl Machine {
                 target,
                 min_rpm: fan.min_rpm,
                 max_rpm: fan.max_rpm,
-                forced: self.is_forced(fan).unwrap_or(false),
-                controllable: fan.controllable() && match self.mode_style {
-                    ModeStyle::PerFan => fan.mode_key.is_some(),
-                    ModeStyle::Bitmask => self.fs_key.is_some(),
-                },
-                value_type: fan.ac_info.map(|info| info.type_str()).unwrap_or_else(|| "unknown".to_string()),
+                forced: self.is_forced(fan),
+                controllable: fan.controllable()
+                    && match self.mode_style {
+                        ModeStyle::PerFan => fan.mode_key.is_some(),
+                        ModeStyle::Bitmask => self.fs_key.is_some(),
+                    },
+                value_type: fan
+                    .ac_info
+                    .map(|info| info.type_str())
+                    .unwrap_or_else(|| "unknown".to_string()),
                 mode_key: fan
                     .mode_key
                     .map(|(k, _)| key_to_string(&k))
@@ -258,38 +278,50 @@ impl Machine {
             });
         }
 
-        for s in &self.sensors {
-            let value = self
-                .smc
-                .read_key(&s.key, s.info.size)
-                .ok()
-                .and_then(|data| decode_value(&s.info, &data))
-                .filter(|v| v.is_finite() && (0.0..=110.0).contains(v));
-            snap.temps.push(TempReading {
-                key: s.key_str.clone(),
-                label: s.label.clone(),
-                value,
-            });
-        }
-
         snap
+    }
+
+    pub fn sample_temperatures(&self) -> Vec<TempReading> {
+        self.sensors
+            .iter()
+            .map(|s| {
+                let value = self
+                    .smc
+                    .read_key(&s.key, s.info.size)
+                    .ok()
+                    .and_then(|data| decode_value(&s.info, &data))
+                    .filter(|v| v.is_finite() && (0.0..=110.0).contains(v));
+                TempReading {
+                    key: s.key_str.clone(),
+                    label: s.label.clone(),
+                    value,
+                }
+            })
+            .collect()
     }
 
     fn read_forced(&self, fan: &FanDesc) -> Result<bool> {
         match self.mode_style {
             ModeStyle::PerFan => {
-                let (k, info) = fan.mode_key.ok_or_else(|| SmcError::msg("fan has no mode key"))?;
+                let (k, info) = fan
+                    .mode_key
+                    .ok_or_else(|| SmcError::msg("fan has no mode key"))?;
                 let data = self.smc.read_key(&k, info.size)?;
-                data.first().map(|v| *v != 0)
+                data.first()
+                    .map(|v| *v != 0)
                     .ok_or_else(|| SmcError::msg("fan mode read returned no data"))
             }
             ModeStyle::Bitmask => {
-                let (k, info) = self.fs_key.ok_or_else(|| SmcError::msg("fan mode bitmask is unavailable"))?;
+                let (k, info) = self
+                    .fs_key
+                    .ok_or_else(|| SmcError::msg("fan mode bitmask is unavailable"))?;
                 let data = self.smc.read_key(&k, info.size)?;
                 if data.len() != info.size as usize {
                     return Err(SmcError::msg("fan mode bitmask read was incomplete"));
                 }
-                let bits = data.iter().fold(0u32, |bits, byte| (bits << 8) | u32::from(*byte));
+                let bits = data
+                    .iter()
+                    .fold(0u32, |bits, byte| (bits << 8) | u32::from(*byte));
                 Ok((bits & (1u32 << fan.index)) != 0)
             }
         }
@@ -302,18 +334,26 @@ impl Machine {
     fn set_forced(&mut self, fan: &FanDesc, forced: bool) -> Result<()> {
         match self.mode_style {
             ModeStyle::PerFan => {
-                let (k, _) = fan.mode_key.ok_or_else(|| SmcError::msg("fan has no mode key"))?;
+                let (k, _) = fan
+                    .mode_key
+                    .ok_or_else(|| SmcError::msg("fan has no mode key"))?;
                 self.smc.write_key(&k, &[u8::from(forced)])?;
             }
             ModeStyle::Bitmask => {
-                let (k, info) = self.fs_key.ok_or_else(|| SmcError::msg("fan mode bitmask is unavailable"))?;
+                let (k, info) = self
+                    .fs_key
+                    .ok_or_else(|| SmcError::msg("fan mode bitmask is unavailable"))?;
                 let mut data = self.smc.read_key(&k, info.size)?;
                 if data.len() != info.size as usize {
                     return Err(SmcError::msg("fan mode bitmask read was incomplete"));
                 }
                 let byte = data.len() - 1 - fan.index / 8;
                 let mask = 1u8 << (fan.index % 8);
-                if forced { data[byte] |= mask; } else { data[byte] &= !mask; }
+                if forced {
+                    data[byte] |= mask;
+                } else {
+                    data[byte] &= !mask;
+                }
                 self.smc.write_key(&k, &data)?;
             }
         }
@@ -338,7 +378,9 @@ impl Machine {
         let mut actions = Vec::new();
         let current_count = detect_fan_count(&self.smc)?;
         if current_count != self.fans.len() {
-            return Err(SmcError::msg("SMC fan count changed; cannot verify all fan modes"));
+            return Err(SmcError::msg(
+                "SMC fan count changed; cannot verify all fan modes",
+            ));
         }
         validate_shared_modes(&self.fans, settings)?;
 
@@ -359,7 +401,10 @@ impl Machine {
                 if forced_now {
                     self.set_forced(&fan, false)?;
                     if self.read_forced(&fan)? {
-                        return Err(SmcError::msg(format!("{} remains in forced mode", fan.name)));
+                        return Err(SmcError::msg(format!(
+                            "{} remains in forced mode",
+                            fan.name
+                        )));
                     }
                     self.last_applied[i] = None;
                     actions.push(format!("{}: automatic", fan.name));
@@ -375,7 +420,8 @@ impl Machine {
                 )));
             }
 
-            let sensor_missing = s.mode == ControlMode::Sensor && !temps.get(&s.sensor).map_or(false, |v| v.is_finite());
+            let sensor_missing = s.mode == ControlMode::Sensor
+                && !temps.get(&s.sensor).map_or(false, |v| v.is_finite());
             let rpm = match s.mode {
                 ControlMode::Constant => clamp_rpm(s.rpm, fan.min_rpm, fan.max_rpm),
                 ControlMode::Sensor => {
@@ -396,10 +442,23 @@ impl Machine {
                 self.set_forced(&fan, true)?;
                 match self.read_forced(&fan) {
                     Ok(true) => {}
-                    Ok(false) => return Err(SmcError::msg(format!("{} did not enter forced mode", fan.name))),
+                    Ok(false) => {
+                        let rollback = self.set_forced(&fan, false).err();
+                        return Err(match rollback {
+                            Some(rollback) => SmcError::msg(format!(
+                                "{} did not enter forced mode; rollback failed: {rollback}",
+                                fan.name
+                            )),
+                            None => {
+                                SmcError::msg(format!("{} did not enter forced mode", fan.name))
+                            }
+                        });
+                    }
                     Err(e) => {
                         if let Err(restore_error) = self.set_forced(&fan, false) {
-                            return Err(SmcError::msg(format!("{e}; also failed to restore automatic: {restore_error}")));
+                            return Err(SmcError::msg(format!(
+                                "{e}; also failed to restore automatic: {restore_error}"
+                            )));
                         }
                         return Err(e);
                     }
@@ -414,11 +473,16 @@ impl Machine {
                 };
                 let data = self.smc.read_key(&tg, info.size)?;
                 if data.len() != info.size as usize {
-                    return Err(SmcError::msg(format!("{} target read was incomplete", fan.name)));
+                    return Err(SmcError::msg(format!(
+                        "{} target read was incomplete",
+                        fan.name
+                    )));
                 }
-                Some(decode_value(&info, &data)
-                    .filter(|v| v.is_finite())
-                    .ok_or_else(|| SmcError::msg(format!("{} target read failed", fan.name)))?)
+                Some(
+                    decode_value(&info, &data)
+                        .filter(|v| v.is_finite())
+                        .ok_or_else(|| SmcError::msg(format!("{} target read failed", fan.name)))?,
+                )
             } else {
                 None
             };
@@ -429,7 +493,9 @@ impl Machine {
                 if let Err(e) = self.write_target(&fan, rpm) {
                     if !forced_now {
                         if let Err(restore_error) = self.set_forced(&fan, false) {
-                            return Err(SmcError::msg(format!("{e}; also failed to restore automatic: {restore_error}")));
+                            return Err(SmcError::msg(format!(
+                                "{e}; also failed to restore automatic: {restore_error}"
+                            )));
                         }
                     }
                     return Err(e);
@@ -447,7 +513,9 @@ impl Machine {
         // never report successful restoration while other fans may be missing.
         let mut first_error = match detect_fan_count(&self.smc) {
             Ok(count) if count == self.fans.len() => None,
-            Ok(_) => Some(SmcError::msg("SMC fan count changed; cannot verify all fan modes")),
+            Ok(_) => Some(SmcError::msg(
+                "SMC fan count changed; cannot verify all fan modes",
+            )),
             Err(e) => Some(e),
         };
         for i in 0..self.fans.len() {
@@ -456,18 +524,26 @@ impl Machine {
             // automatic mode from an unreadable mode key.
             let result = self.set_forced(&fan, false).and_then(|()| {
                 if self.read_forced(&fan)? {
-                    Err(SmcError::msg(format!("{} remains in forced mode", fan.name)))
+                    Err(SmcError::msg(format!(
+                        "{} remains in forced mode",
+                        fan.name
+                    )))
                 } else {
                     Ok(())
                 }
             });
             if let Err(e) = result {
-                if first_error.is_none() { first_error = Some(e); }
+                if first_error.is_none() {
+                    first_error = Some(e);
+                }
             }
             self.last_applied[i] = None;
         }
         self.curve_temps.fill(None);
-        match first_error { Some(e) => Err(e), None => Ok(()) }
+        match first_error {
+            Some(e) => Err(e),
+            None => Ok(()),
+        }
     }
 
     pub fn diagnostics(&self) -> Vec<String> {
@@ -489,7 +565,9 @@ impl Machine {
                     .as_ref()
                     .map(|i| format!(" ({})", i.type_str()))
                     .unwrap_or_default(),
-                f.ac_info.map(|info| info.type_str()).unwrap_or_else(|| "unknown".to_string()),
+                f.ac_info
+                    .map(|info| info.type_str())
+                    .unwrap_or_else(|| "unknown".to_string()),
                 f.min_rpm,
                 f.max_rpm,
                 f.mode_key
@@ -515,12 +593,15 @@ impl Machine {
 /// Fans sharing a mode key cannot independently use automatic and forced modes.
 fn validate_shared_modes(fans: &[FanDesc], settings: &Settings) -> Result<()> {
     for (i, fan) in fans.iter().enumerate() {
-        let Some((key, _)) = fan.mode_key else { continue };
-        let forced = settings.fan_or_default(fan.index).mode != ControlMode::Automatic
-            && fan.controllable();
+        let Some((key, _)) = fan.mode_key else {
+            continue;
+        };
+        let forced =
+            settings.fan_or_default(fan.index).mode != ControlMode::Automatic && fan.controllable();
         for other in &fans[..i] {
             if other.mode_key.map(|(other_key, _)| other_key) == Some(key) {
-                let other_forced = settings.fan_or_default(other.index).mode != ControlMode::Automatic
+                let other_forced = settings.fan_or_default(other.index).mode
+                    != ControlMode::Automatic
                     && other.controllable();
                 if forced != other_forced {
                     return Err(SmcError::msg(format!(
@@ -552,14 +633,23 @@ fn valid_fan_limits(min: f32, max: f32) -> bool {
     min.is_finite() && max.is_finite() && min > 0.0 && max > min
 }
 
-fn target_needs_write(last: Option<(bool, f32)>, forced_now: bool, rpm: f32, observed: Option<f32>) -> bool {
-    !forced_now || match last {
-        Some((was_forced, last_rpm)) => {
-            !was_forced || (last_rpm - rpm).abs() > 30.0
-                || observed.map_or(true, |current| !current.is_finite() || (current - last_rpm).abs() > 1.0)
+fn target_needs_write(
+    last: Option<(bool, f32)>,
+    forced_now: bool,
+    rpm: f32,
+    observed: Option<f32>,
+) -> bool {
+    !forced_now
+        || match last {
+            Some((was_forced, last_rpm)) => {
+                !was_forced
+                    || (last_rpm - rpm).abs() > 30.0
+                    || observed.map_or(true, |current| {
+                        !current.is_finite() || (current - last_rpm).abs() > 1.0
+                    })
+            }
+            None => true,
         }
-        None => true,
-    }
 }
 
 fn clamp_rpm(rpm: f32, min: f32, max: f32) -> f32 {
@@ -586,34 +676,51 @@ fn parse_fan_count(data: &[u8]) -> Result<usize> {
         [n] => *n as usize,
         [hi, lo] => u16::from_be_bytes([*hi, *lo]) as usize,
         [a, b, c, d] => u32::from_be_bytes([*a, *b, *c, *d]) as usize,
-        _ => return Err(SmcError::msg("invalid FNum length; cannot verify all fan modes")),
+        _ => {
+            return Err(SmcError::msg(
+                "invalid FNum length; cannot verify all fan modes",
+            ))
+        }
     };
     if (1..=10).contains(&n) {
         Ok(n)
     } else {
-        Err(SmcError::msg("invalid FNum value; cannot verify all fan modes"))
+        Err(SmcError::msg(
+            "invalid FNum value; cannot verify all fan modes",
+        ))
     }
 }
 
 fn detect_fan_count(smc: &Smc) -> Result<usize> {
-    let (info, data) = smc.read_auto(&key("FNum"))
-        .map_err(|e| SmcError::msg(format!("cannot read FNum; cannot verify all fan modes: {e}")))?;
+    let (info, data) = smc.read_auto(&key("FNum")).map_err(|e| {
+        SmcError::msg(format!(
+            "cannot read FNum; cannot verify all fan modes: {e}"
+        ))
+    })?;
     if data.len() != info.size as usize {
-        return Err(SmcError::msg("incomplete FNum read; cannot verify all fan modes"));
+        return Err(SmcError::msg(
+            "incomplete FNum read; cannot verify all fan modes",
+        ));
     }
     parse_fan_count(&data)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_fan_count, sensor_curve, smooth_curve_temp, target_needs_write, valid_fan_limits, validate_shared_modes, FanDesc};
+    use super::{
+        parse_fan_count, sensor_curve, smooth_curve_temp, target_needs_write, valid_fan_limits,
+        validate_shared_modes, FanDesc,
+    };
     use crate::config::{ControlMode, Settings};
     use crate::smc::KeyInfo;
 
     #[test]
     fn unavailable_sensor_uses_maximum_speed() {
         assert_eq!(sensor_curve(f32::NAN, 55.0, 85.0, 1200.0, 2640.0), 2640.0);
-        assert_eq!(sensor_curve(f32::INFINITY, 55.0, 85.0, 1200.0, 2640.0), 2640.0);
+        assert_eq!(
+            sensor_curve(f32::INFINITY, 55.0, 85.0, 1200.0, 2640.0),
+            2640.0
+        );
         assert_eq!(sensor_curve(50.0, 55.0, 85.0, 1200.0, 2640.0), 1200.0);
         assert_eq!(sensor_curve(85.0, 55.0, 85.0, 1200.0, 2640.0), 2640.0);
     }
@@ -632,15 +739,29 @@ mod tests {
 
     #[test]
     fn shared_mode_rejects_mixed_automatic_and_forced() {
-        let info = KeyInfo { size: 1, ty: *b"ui8 ", attrs: 0 };
-        let target_info = KeyInfo { size: 2, ty: *b"fpe2", attrs: 0 };
+        let info = KeyInfo {
+            size: 1,
+            ty: *b"ui8 ",
+            attrs: 0,
+        };
+        let target_info = KeyInfo {
+            size: 2,
+            ty: *b"fpe2",
+            attrs: 0,
+        };
         let fan = |index| FanDesc {
             index,
             name: format!("Fan {index}"),
-            ac: *b"F0Ac", mn: *b"F0Mn", mx: *b"F0Mx",
-            tg: Some(*b"F0Tg"), ac_info: Some(info), tg_info: Some(target_info),
-            mode_key: Some((*b"F0Md", info)), shared_mode: index != 0,
-            min_rpm: 1200.0, max_rpm: 2640.0,
+            ac: *b"F0Ac",
+            mn: *b"F0Mn",
+            mx: *b"F0Mx",
+            tg: Some(*b"F0Tg"),
+            ac_info: Some(info),
+            tg_info: Some(target_info),
+            mode_key: Some((*b"F0Md", info)),
+            shared_mode: index != 0,
+            min_rpm: 1200.0,
+            max_rpm: 2640.0,
         };
         let fans = [fan(0), fan(1)];
         let mut settings = Settings::default();
@@ -671,7 +792,13 @@ mod tests {
         assert!(matches!(parse_fan_count(&[2]), Ok(2)));
         assert!(matches!(parse_fan_count(&[0, 2]), Ok(2)));
         assert!(matches!(parse_fan_count(&[0, 0, 0, 2]), Ok(2)));
-        for invalid in [&[][..], &[0][..], &[11][..], &[0, 0, 1, 0][..], &[1, 2, 3][..]] {
+        for invalid in [
+            &[][..],
+            &[0][..],
+            &[11][..],
+            &[0, 0, 1, 0][..],
+            &[1, 2, 3][..],
+        ] {
             assert!(parse_fan_count(invalid).is_err());
         }
         assert!(valid_fan_limits(1200.0, 2640.0));
@@ -684,14 +811,34 @@ mod tests {
     #[test]
     fn deadband_is_relative_to_last_written_target() {
         let last_written = Some((true, 1200.0));
-        assert!(!target_needs_write(last_written, true, 1215.0, Some(1200.0)));
-        assert!(!target_needs_write(last_written, true, 1230.0, Some(1200.0)));
+        assert!(!target_needs_write(
+            last_written,
+            true,
+            1215.0,
+            Some(1200.0)
+        ));
+        assert!(!target_needs_write(
+            last_written,
+            true,
+            1230.0,
+            Some(1200.0)
+        ));
         assert!(target_needs_write(last_written, true, 1231.0, Some(1200.0)));
         assert!(target_needs_write(last_written, false, 1200.0, None));
         assert!(target_needs_write(last_written, true, 1200.0, Some(1400.0)));
         assert!(target_needs_write(last_written, true, 1200.0, None));
-        assert!(target_needs_write(last_written, true, 1200.0, Some(f32::NAN)));
-        assert!(!target_needs_write(last_written, true, 1200.0, Some(1200.25)));
+        assert!(target_needs_write(
+            last_written,
+            true,
+            1200.0,
+            Some(f32::NAN)
+        ));
+        assert!(!target_needs_write(
+            last_written,
+            true,
+            1200.0,
+            Some(1200.25)
+        ));
     }
 }
 

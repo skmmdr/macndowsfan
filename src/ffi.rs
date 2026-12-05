@@ -8,6 +8,7 @@ use serde_json::json;
 
 use crate::config::{self, ControlMode, Settings};
 use crate::machine::{Machine, Snapshot};
+use crate::sysmon::SysMon;
 
 pub struct MfHandle {
     machine: Option<Machine>,
@@ -16,6 +17,7 @@ pub struct MfHandle {
     hint: Option<String>,
     last_sensor_refresh: Option<Instant>,
     needs_restore: bool,
+    sysmon: SysMon,
 }
 
 fn to_c(v: serde_json::Value) -> *mut c_char {
@@ -74,8 +76,11 @@ fn snapshot_value(h: &MfHandle) -> serde_json::Value {
         Some(m) => {
             let mut snap = m.sample();
             if h.needs_restore {
-                snap.error = Some(h.error.clone().unwrap_or_else(||
-                    "Cannot confirm automatic fan control".to_string()));
+                snap.error = Some(
+                    h.error
+                        .clone()
+                        .unwrap_or_else(|| "Cannot confirm automatic fan control".to_string()),
+                );
                 snap.error_hint = h.hint.clone();
             }
             snapshot_to_json(&snap)
@@ -105,6 +110,7 @@ pub extern "C" fn mf_create() -> *mut MfHandle {
         hint: None,
         last_sensor_refresh: None,
         needs_restore: false,
+        sysmon: SysMon::new(),
     });
     match Machine::open() {
         Ok(m) => {
@@ -123,7 +129,14 @@ pub extern "C" fn mf_create() -> *mut MfHandle {
 pub extern "C" fn mf_destroy(h: *mut MfHandle) {
     if !h.is_null() {
         unsafe {
-            drop(Box::from_raw(h));
+            let mut handle = Box::from_raw(h);
+            if let Some(machine) = handle.machine.as_mut() {
+                if let Err(e) = machine.restore_auto() {
+                    config::log(&format!(
+                        "failed to restore automatic fan control on destroy: {e}"
+                    ));
+                }
+            }
         }
     }
 }
@@ -142,6 +155,27 @@ pub extern "C" fn mf_version() -> *mut c_char {
     to_c(json!({
         "version": env!("CARGO_PKG_VERSION"),
         "name": "macndowsfan core",
+    }))
+}
+
+/// Host system metrics (CPU load, CPU clock, memory) for the monitoring panel.
+/// Called once per second alongside `mf_tick`; the handle keeps the delta state
+/// needed to compute CPU load.
+#[no_mangle]
+pub extern "C" fn mf_sys_metrics(h: *mut MfHandle) -> *mut c_char {
+    if h.is_null() {
+        return to_c(json!({"ok": false, "error": "null handle"}));
+    }
+    let h = unsafe { &mut *h };
+    let m = h.sysmon.sample();
+    to_c(json!({
+        "ok": true,
+        "cpuLoad": m.cpu_load,
+        "cpuMhz": m.cpu_mhz,
+        "cpuCount": m.cpu_count,
+        "memUsedMb": m.mem_used_mb,
+        "memTotalMb": m.mem_total_mb,
+        "memPercent": m.mem_percent,
     }))
 }
 
@@ -217,16 +251,17 @@ pub extern "C" fn mf_tick(h: *mut MfHandle) -> *mut c_char {
 
     let mut failure: Option<crate::smc::SmcError> = None;
     let settings = h.settings.clone();
-    let refresh = h.last_sensor_refresh.map_or(true, |t| t.elapsed() >= Duration::from_secs(10));
-    let mut snapshot = {
+    let refresh = h
+        .last_sensor_refresh
+        .map_or(true, |t| t.elapsed() >= Duration::from_secs(10));
+    let temperatures = {
         let machine = h.machine.as_mut().expect("checked above");
         if refresh {
             machine.refresh_sensors();
             h.last_sensor_refresh = Some(Instant::now());
         }
-        let snap = machine.sample();
-        let temps: HashMap<String, f32> = snap
-            .temps
+        let temperatures = machine.sample_temperatures();
+        let temps: HashMap<String, f32> = temperatures
             .iter()
             .filter_map(|t| t.value.map(|v| (t.key.clone(), v)))
             .collect();
@@ -239,21 +274,29 @@ pub extern "C" fn mf_tick(h: *mut MfHandle) -> *mut c_char {
             }
             Err(e) => failure = Some(e),
         }
-        snap
+        temperatures
     };
 
-    if let Some(e) = failure {
+    if let Some(ref e) = failure {
         config::log(&format!("tick apply failed: {e}"));
-        set_error(h, &e);
+        set_error(h, e);
         if let Err(restore_error) = ensure_restored(h) {
-            config::log(&format!("restore after tick failure failed: {restore_error}"));
+            config::log(&format!(
+                "restore after tick failure failed: {restore_error}"
+            ));
             h.error = Some(format!("{e}; restore automatic failed: {restore_error}"));
         }
-        snapshot.error = h.error.clone();
-        snapshot.error_hint = h.hint.clone();
-        return to_c(snapshot_to_json(&snapshot));
     }
 
+    let mut snapshot = h
+        .machine
+        .as_ref()
+        .expect("checked above")
+        .sample_fans(temperatures);
+    if failure.is_some() {
+        snapshot.error = h.error.clone();
+        snapshot.error_hint = h.hint.clone();
+    }
     to_c(snapshot_to_json(&snapshot))
 }
 
@@ -291,52 +334,60 @@ pub extern "C" fn mf_apply(h: *mut MfHandle, settings_json: *const c_char) -> *m
     };
 
     h.settings = settings.clone();
-    config::save(&settings);
+    let save_error = config::save(&settings).err();
+    let mut result = apply_settings(h, &settings);
+    if let Some(e) = save_error {
+        report_save_error(&mut result, &e, "Fan settings applied");
+    }
+    to_c(result)
+}
 
+fn apply_settings(h: &mut MfHandle, settings: &Settings) -> serde_json::Value {
     if h.machine.is_none() {
-        return to_c(snapshot_value(h));
+        return snapshot_value(h);
     }
     if h.needs_restore {
         if let Err(e) = ensure_restored(h) {
             set_error(h, &e);
-            return to_c(snapshot_value(h));
+            return snapshot_value(h);
         }
     }
     let Some(machine) = h.machine.as_mut() else {
-        return to_c(err_value(&h.error, &h.hint));
+        return err_value(&h.error, &h.hint);
     };
 
-    let snap = machine.sample();
-    let temps: HashMap<String, f32> = snap
-        .temps
-        .iter()
-        .filter_map(|t| t.value.map(|v| (t.key.clone(), v)))
+    let temps: HashMap<String, f32> = machine
+        .sample_temperatures()
+        .into_iter()
+        .filter_map(|t| t.value.map(|v| (t.key, v)))
         .collect();
 
-    match machine.apply(&settings, &temps) {
+    match machine.apply(settings, &temps) {
         Ok(actions) => {
             for action in &actions {
                 config::log(action);
             }
-            to_c(json!({
+            json!({
                 "ok": true,
                 "actions": actions,
                 "error": serde_json::Value::Null,
                 "hint": serde_json::Value::Null,
-            }))
+            })
         }
         Err(e) => {
             set_error(h, &e);
             if let Err(restore_error) = ensure_restored(h) {
-                config::log(&format!("restore after apply failure failed: {restore_error}"));
+                config::log(&format!(
+                    "restore after apply failure failed: {restore_error}"
+                ));
                 h.error = Some(format!("{e}; restore automatic failed: {restore_error}"));
             }
-            to_c(json!({
+            json!({
                 "ok": false,
                 "error": &h.error,
                 "hint": &h.hint,
                 "actions": [],
-            }))
+            })
         }
     }
 }
@@ -349,9 +400,26 @@ pub extern "C" fn mf_restore_auto(h: *mut MfHandle) -> *mut c_char {
     let h = unsafe { &mut *h };
     for f in &mut h.settings.fans {
         f.mode = ControlMode::Automatic;
+        f.profile = "automatic".to_owned();
     }
-    config::save(&h.settings);
-    restore_auto_result(h)
+    let mut result = restore_auto_result(h);
+    if let Err(e) = config::save(&h.settings) {
+        report_save_error(&mut result, &e, "Fan control restored");
+    }
+    to_c(result)
+}
+
+fn report_save_error(result: &mut serde_json::Value, e: &std::io::Error, success: &str) {
+    config::log(&format!("could not save settings: {e}"));
+    let error = if result["ok"] == true {
+        format!("{success}, but could not save settings: {e}")
+    } else if let Some(action_error) = result["error"].as_str() {
+        format!("{action_error}; could not save settings: {e}")
+    } else {
+        format!("could not save settings: {e}")
+    };
+    result["ok"] = json!(false);
+    result["error"] = json!(error);
 }
 
 /// Put the fans back under firmware control *without* changing the saved
@@ -362,29 +430,74 @@ pub extern "C" fn mf_suspend(h: *mut MfHandle) -> *mut c_char {
         return to_c(json!({"ok": false, "error": "null handle"}));
     }
     let h = unsafe { &mut *h };
-    restore_auto_result(h)
+    to_c(restore_auto_result(h))
 }
 
 fn ensure_restored(h: &mut MfHandle) -> crate::smc::Result<()> {
     let result = match h.machine.as_mut() {
         Some(machine) => machine.restore_auto(),
-        None => Err(crate::smc::SmcError::msg("SMC unavailable; cannot confirm automatic fan control")),
+        None => Err(crate::smc::SmcError::msg(
+            "SMC unavailable; cannot confirm automatic fan control",
+        )),
     };
     h.needs_restore = result.is_err();
     result
 }
 
-fn restore_auto_result(h: &mut MfHandle) -> *mut c_char {
+fn restore_auto_result(h: &mut MfHandle) -> serde_json::Value {
     let result = ensure_restored(h);
     match result {
         Ok(()) => {
             config::log("core: fans restored to firmware control");
-            to_c(json!({"ok": true}))
+            json!({"ok": true})
         }
         Err(e) => {
             config::log(&format!("automatic fan control restore failed: {e}"));
             set_error(h, &e);
-            to_c(json!({"ok": false, "error": &h.error, "hint": &h.hint}))
+            json!({"ok": false, "error": &h.error, "hint": &h.hint})
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::machine::FanReading;
+    use std::ptr;
+
+    fn take_json(raw: *mut c_char) -> serde_json::Value {
+        assert!(!raw.is_null());
+        let value = serde_json::from_slice(unsafe { CStr::from_ptr(raw) }.to_bytes());
+        mf_free_string(raw);
+        value.unwrap()
+    }
+
+    #[test]
+    fn snapshot_preserves_unknown_and_verified_fan_modes() {
+        let snap = Snapshot {
+            fans: [None, Some(false), Some(true)]
+                .into_iter()
+                .map(|forced| FanReading {
+                    forced,
+                    actual: f32::NAN,
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let value = take_json(to_c(snapshot_to_json(&snap)));
+        assert_eq!(value["fans"][0]["actual"], json!(null));
+        assert_eq!(value["fans"][0]["forced"], json!(null));
+        assert_eq!(value["fans"][1]["forced"], json!(false));
+        assert_eq!(value["fans"][2]["forced"], json!(true));
+    }
+
+    #[test]
+    fn null_handles_return_errors_or_allow_cleanup() {
+        assert_eq!(take_json(mf_tick(ptr::null_mut()))["ok"], json!(false));
+        assert_eq!(take_json(mf_suspend(ptr::null_mut()))["ok"], json!(false));
+        assert_eq!(take_json(mf_sys_metrics(ptr::null_mut()))["ok"], json!(false));
+        mf_destroy(ptr::null_mut());
+        mf_free_string(ptr::null_mut());
     }
 }

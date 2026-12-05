@@ -14,32 +14,84 @@ import 'models.dart';
 /// window on WM_CLOSE; this service owns the tray icon/menu and performs the
 /// real quit (restoring firmware fan control first).
 class TrayService with TrayListener {
-  TrayService(this.controller);
+  TrayService(this.controller, {this.beforeQuit});
 
-  static const MethodChannel _windowChannel =
-      MethodChannel('macndowsfan/window');
+  static const MethodChannel _windowChannel = MethodChannel(
+    'macndowsfan/window',
+  );
 
   final MonitorController controller;
+  final Future<void> Function()? beforeQuit;
 
   bool _quitting = false;
+  bool _disposed = false;
+  bool _listenersAttached = false;
+  bool _trayDestroyed = false;
+  Future<void>? _initialization;
   int _lastTooltip = 0;
 
-  Future<void> init() async {
-    _log('init start');
-    await trayManager.setIcon('assets/macndowsfan.png');
-    await trayManager.setToolTip('macndowsfan');
-    await trayManager.setContextMenu(Menu(items: [
-      MenuItem(key: 'show', label: 'Open macndowsfan'),
-      MenuItem.separator(),
-      MenuItem(key: 'auto', label: 'Restore automatic'),
-      MenuItem.separator(),
-      MenuItem(key: 'quit', label: 'Quit macndowsfan'),
-    ]));
+  Future<void> init() {
+    if (_disposed) return Future<void>.value();
+    return _initialization ??= _init();
+  }
 
-    trayManager.addListener(this);
-    controller.addListener(_updateTooltip);
-    _updateTooltip(force: true);
-    _log('tray ready');
+  Future<void> _init() async {
+    _log('init start');
+    try {
+      await trayManager.setIcon('assets/macndowsfan.png');
+      if (_disposed || _quitting) return;
+      await trayManager.setToolTip('macndowsfan');
+      if (_disposed || _quitting) return;
+      await trayManager.setContextMenu(
+        Menu(
+          items: [
+            MenuItem(key: 'show', label: 'Open macndowsfan'),
+            MenuItem.separator(),
+            MenuItem(key: 'auto', label: 'Restore automatic'),
+            MenuItem.separator(),
+            MenuItem(key: 'quit', label: 'Quit macndowsfan'),
+          ],
+        ),
+      );
+      if (_disposed || _quitting) return;
+
+      _listenersAttached = true;
+      trayManager.addListener(this);
+      controller.addListener(_updateTooltip);
+      _updateTooltip();
+      _log('tray ready');
+    } catch (_) {
+      _detachListeners();
+      await _destroyTray();
+      rethrow;
+    }
+  }
+
+  void _detachListeners() {
+    if (!_listenersAttached) return;
+    _listenersAttached = false;
+    controller.removeListener(_updateTooltip);
+    trayManager.removeListener(this);
+  }
+
+  Future<void> _destroyTray() async {
+    if (_trayDestroyed || _initialization == null) return;
+    _trayDestroyed = true;
+    try {
+      await trayManager.destroy();
+    } catch (error) {
+      _log('tray cleanup failed: $error');
+    }
+  }
+
+  Future<void> _finishDisposal() async {
+    // Let pending setup finish before destroying the shared native tray icon.
+    try {
+      await _initialization;
+    } catch (_) {
+      // Initialization already attempted cleanup.
+    }
+    await _destroyTray();
   }
 
   void _log(String message) {
@@ -58,14 +110,15 @@ class TrayService with TrayListener {
     }
   }
 
-  void _updateTooltip({bool force = false}) {
+  void _updateTooltip() {
+    if (_disposed) return;
     final now = DateTime.now().millisecondsSinceEpoch;
-    if (!force && now - _lastTooltip < 2000) return;
+    if (now - _lastTooltip < 2000) return;
     _lastTooltip = now;
 
     final fans = controller.snapshot.fans;
     if (fans.isEmpty) {
-      trayManager.setToolTip('macndowsfan');
+      unawaited(_setTooltip('macndowsfan'));
       return;
     }
 
@@ -73,7 +126,29 @@ class TrayService with TrayListener {
     final setting = controller.fanSetting(0);
     final mode = setting?.mode.label ?? 'Automatic';
     final rpm = fan.actual.isFinite ? fan.actual.round().toString() : '--';
-    trayManager.setToolTip('macndowsfan | $rpm RPM | $mode');
+
+    TempReading? hottest;
+    for (final t in controller.snapshot.temps) {
+      final v = t.value;
+      if (v == null || !v.isFinite || v < 0 || v > 110) continue;
+      if (hottest == null || v > hottest.value!) hottest = t;
+    }
+
+    final buffer = StringBuffer('macndowsfan | $rpm RPM | $mode');
+    if (hottest != null) {
+      buffer.write(
+        ' | Hottest ${hottest.label} ${hottest.value!.toStringAsFixed(0)}°C (${hottest.key})',
+      );
+    }
+    unawaited(_setTooltip(buffer.toString()));
+  }
+
+  Future<void> _setTooltip(String text) async {
+    try {
+      await trayManager.setToolTip(text);
+    } catch (error) {
+      _log('tray tooltip update failed: $error');
+    }
   }
 
   @override
@@ -109,20 +184,25 @@ class TrayService with TrayListener {
   }
 
   Future<void> quit() async {
-    if (_quitting) return;
+    if (_quitting || _disposed) return;
     _quitting = true;
     _log('quit requested');
 
+    try {
+      await beforeQuit?.call();
+    } catch (error) {
+      _log('quit prefs flush failed: $error');
+    }
+    if (_disposed) return;
     if (!controller.prepareExit()) {
       _quitting = false;
       await showWindow();
       return;
     }
-    controller.removeListener(_updateTooltip);
-
+    _disposed = true;
+    _detachListeners();
+    await _finishDisposal();
     try {
-      trayManager.removeListener(this);
-      await trayManager.destroy();
       await _windowChannel
           .invokeMethod<void>('quit')
           .timeout(const Duration(milliseconds: 700));
@@ -134,7 +214,9 @@ class TrayService with TrayListener {
   }
 
   void dispose() {
-    controller.removeListener(_updateTooltip);
-    trayManager.removeListener(this);
+    if (_disposed) return;
+    _disposed = true;
+    _detachListeners();
+    unawaited(_finishDisposal());
   }
 }

@@ -116,15 +116,13 @@ pub fn key_to_string(key: &[u8; 4]) -> String {
 
 fn looks_like_type(bytes: &[u8]) -> bool {
     const KNOWN: [&[u8; 4]; 12] = [
-        b"fpe2", b"flt ", b"sp78", b"sp87", b"si16", b"ui8 ", b"ui16", b"ui32", b"ch8*",
-        b"flag", b"hex_", b"fp88",
+        b"fpe2", b"flt ", b"sp78", b"sp87", b"si16", b"ui8 ", b"ui16", b"ui32", b"ch8*", b"flag",
+        b"hex_", b"fp88",
     ];
     if KNOWN.iter().any(|k| *k == bytes) {
         return true;
     }
-    bytes
-        .iter()
-        .all(|b| b.is_ascii_graphic() || *b == b' ')
+    bytes.iter().all(|b| b.is_ascii_graphic() || *b == b' ')
 }
 
 pub struct Smc {
@@ -153,10 +151,7 @@ impl Smc {
 
     fn ioctl(&self, code: u32, input: &[u8], output: &mut [u8]) -> Result<u32> {
         win::device_io_control(self.handle, code, input, output).map_err(|e| {
-            SmcError::win(
-                format!("DeviceIoControl(0x{code:08X}) on {DEVICE_PATH}"),
-                e,
-            )
+            SmcError::win(format!("DeviceIoControl(0x{code:08X}) on {DEVICE_PATH}"), e)
         })
     }
 
@@ -287,7 +282,11 @@ mod tests {
 
     #[test]
     fn decodes_signed_integer_temperature() {
-        let info = KeyInfo { size: 2, ty: *b"si16", attrs: 0 };
+        let info = KeyInfo {
+            size: 2,
+            ty: *b"si16",
+            attrs: 0,
+        };
         assert_eq!(decode_value(&info, &42i16.to_be_bytes()), Some(42.0));
         assert_eq!(decode_value(&info, &(-7i16).to_be_bytes()), Some(-7.0));
         assert_eq!(decode_value(&info, &[0]), None);

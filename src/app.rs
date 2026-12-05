@@ -64,15 +64,21 @@ impl FanApp {
         }
         if added {
             *self.shared.settings.lock().unwrap() = self.settings.clone();
-            config::save(&self.settings);
+            if let Err(e) = config::save(&self.settings) {
+                config::log(&format!("cannot save settings: {e}"));
+            }
         }
     }
 
     fn commit(&mut self) {
         *self.shared.settings.lock().unwrap() = self.settings.clone();
-        config::save(&self.settings);
+        if let Err(e) = config::save(&self.settings) {
+            config::log(&format!("cannot save settings: {e}"));
+            self.last_saved = None;
+        } else {
+            self.last_saved = Some(Instant::now());
+        }
         let _ = self.events.send(Event::Apply);
-        self.last_saved = Some(Instant::now());
     }
 }
 
@@ -168,11 +174,7 @@ fn configure_style(ctx: &egui::Context) {
 fn header_ui(ui: &mut egui::Ui, snap: &Snapshot) {
     ui.horizontal(|ui| {
         ui.label(egui::RichText::new("macndowsfan").size(22.0).strong());
-        ui.label(
-            egui::RichText::new("Rust edition")
-                .size(12.0)
-                .color(MUTED),
-        );
+        ui.label(egui::RichText::new("Rust edition").size(12.0).color(MUTED));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let (color, text) = if snap.error.is_some() {
                 (RED, "SMC unavailable")
@@ -221,7 +223,11 @@ fn footer_ui(
             );
             if let Some(t) = last_saved {
                 if t.elapsed() < Duration::from_secs(3) {
-                    ui.label(egui::RichText::new("Settings saved").size(11.0).color(GREEN));
+                    ui.label(
+                        egui::RichText::new("Settings saved")
+                            .size(11.0)
+                            .color(GREEN),
+                    );
                 }
             }
         });
@@ -274,9 +280,13 @@ fn fans_ui(ui: &mut egui::Ui, settings: &mut Settings, snap: &Snapshot) {
         ui.label(egui::RichText::new("Fans").size(17.0).strong());
         if !snap.fans.is_empty() {
             ui.label(
-                egui::RichText::new(format!("{} detected · {}", snap.fans.len(), snap.mode_style))
-                    .size(12.0)
-                    .color(MUTED),
+                egui::RichText::new(format!(
+                    "{} detected · {}",
+                    snap.fans.len(),
+                    snap.mode_style
+                ))
+                .size(12.0)
+                .color(MUTED),
             );
         }
     });
@@ -463,7 +473,7 @@ fn fan_card(ui: &mut egui::Ui, fan: &FanReading, s: &mut FanSetting, snap: &Snap
                         .color(MUTED),
                 );
             }
-            if fan.forced && s.mode == ControlMode::Automatic {
+            if fan.forced == Some(true) && s.mode == ControlMode::Automatic {
                 ui.label(
                     egui::RichText::new("currently forced by another program")
                         .size(11.0)
@@ -510,8 +520,12 @@ fn temps_ui(ui: &mut egui::Ui, snap: &Snapshot) {
                             } else {
                                 GREEN
                             };
-                            ui.label(egui::RichText::new(format!("{v:.1} °C"))
-                                .size(20.0).strong().color(color));
+                            ui.label(
+                                egui::RichText::new(format!("{v:.1} °C"))
+                                    .size(20.0)
+                                    .strong()
+                                    .color(color),
+                            );
                         }
                         None => {
                             ui.label(egui::RichText::new("— °C").size(20.0).color(MUTED));

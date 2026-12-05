@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'controller.dart';
 import 'models.dart';
 import 'theme.dart';
+import 'widgets/activity_chart.dart';
 import 'widgets/fan_curve.dart';
 import 'widgets/fan_gauge.dart';
 import 'widgets/glass_card.dart';
@@ -37,22 +38,28 @@ class Dashboard extends StatelessWidget {
             const _Background(),
             SafeArea(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(22, 16, 22, 12),
+                padding: const EdgeInsets.fromLTRB(18, 12, 18, 10),
                 child: Column(
                   children: [
-                    _Header(controller: controller, onQuit: onQuit, onCompact: onCompact),
+                    _Header(
+                      controller: controller,
+                      onQuit: onQuit,
+                      onCompact: onCompact,
+                    ),
                     if (controller.actionError != null ||
-                        (!snap.ok && snap.error != null && snap.fans.isNotEmpty)) ...[
-                      const SizedBox(height: 10),
+                        (!snap.ok &&
+                            snap.error != null &&
+                            snap.fans.isNotEmpty)) ...[
+                      const SizedBox(height: 8),
                       _ActionError(text: controller.actionError ?? snap.error!),
                     ],
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 12),
                     Expanded(
                       child: snap.fans.isEmpty
                           ? _ErrorView(controller: controller, version: version)
                           : LayoutBuilder(
                               builder: (context, constraints) {
-                                final wide = constraints.maxWidth >= 800;
+                                final wide = constraints.maxWidth >= 820;
                                 if (wide) {
                                   return Row(
                                     crossAxisAlignment:
@@ -62,15 +69,25 @@ class Dashboard extends StatelessWidget {
                                         flex: 5,
                                         child: _ScrollColumn(
                                           child: _FanColumn(
-                                              controller: controller),
+                                            controller: controller,
+                                          ),
                                         ),
                                       ),
-                                      const SizedBox(width: 16),
+                                      const SizedBox(width: 14),
                                       Expanded(
                                         flex: 6,
                                         child: _ScrollColumn(
-                                          child: _SensorsPanel(
-                                              controller: controller),
+                                          child: Column(
+                                            children: [
+                                              _SensorsPanel(
+                                                controller: controller,
+                                              ),
+                                              const SizedBox(height: 16),
+                                              _SystemPanel(
+                                                controller: controller,
+                                              ),
+                                            ],
+                                          ),
                                         ),
                                       ),
                                     ],
@@ -80,15 +97,17 @@ class Dashboard extends StatelessWidget {
                                   child: Column(
                                     children: [
                                       _FanColumn(controller: controller),
-                                      const SizedBox(height: 16),
+                                      const SizedBox(height: 14),
                                       _SensorsPanel(controller: controller),
+                                      const SizedBox(height: 16),
+                                      _SystemPanel(controller: controller),
                                     ],
                                   ),
                                 );
                               },
                             ),
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 6),
                     _Footer(controller: controller, version: version),
                   ],
                 ),
@@ -141,16 +160,24 @@ class _Background extends StatelessWidget {
       child: Stack(
         fit: StackFit.expand,
         children: const [
-          ColoredBox(color: AppColors.bg),
-          Positioned(
-            top: -240,
-            right: -160,
-            child: _Glow(size: 620, color: AppColors.accent, opacity: 0.05),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [Color(0xFF0B100E), Color(0xFF0E1512)],
+              ),
+            ),
           ),
           Positioned(
-            bottom: -280,
-            left: -200,
-            child: _Glow(size: 660, color: AppColors.accent2, opacity: 0.035),
+            top: -220,
+            right: -120,
+            child: _Glow(size: 560, color: AppColors.accent, opacity: 0.045),
+          ),
+          Positioned(
+            bottom: -260,
+            left: -160,
+            child: _Glow(size: 560, color: AppColors.accent2, opacity: 0.03),
           ),
         ],
       ),
@@ -159,11 +186,7 @@ class _Background extends StatelessWidget {
 }
 
 class _Glow extends StatelessWidget {
-  const _Glow({
-    required this.size,
-    required this.color,
-    required this.opacity,
-  });
+  const _Glow({required this.size, required this.color, required this.opacity});
 
   final double size;
   final Color color;
@@ -177,7 +200,10 @@ class _Glow extends StatelessWidget {
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         gradient: RadialGradient(
-          colors: [color.withValues(alpha: opacity), color.withValues(alpha: 0)],
+          colors: [
+            color.withValues(alpha: opacity),
+            color.withValues(alpha: 0),
+          ],
         ),
       ),
     );
@@ -185,7 +211,11 @@ class _Glow extends StatelessWidget {
 }
 
 class _Header extends StatelessWidget {
-  const _Header({required this.controller, required this.onCompact, this.onQuit});
+  const _Header({
+    required this.controller,
+    required this.onCompact,
+    this.onQuit,
+  });
 
   final MonitorController controller;
   final VoidCallback onCompact;
@@ -195,30 +225,28 @@ class _Header extends StatelessWidget {
   Widget build(BuildContext context) {
     final snap = controller.snapshot;
     return GlassCard(
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      radius: 18,
       child: Wrap(
-        spacing: 14,
-        runSpacing: 10,
-        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 10,
+        runSpacing: 8,
         children: [
           const SizedBox(
-            width: 252,
+            width: 176,
             child: Row(
               children: [
                 _Logo(),
-                SizedBox(width: 12),
+                SizedBox(width: 10),
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('macndowsfan', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(
-                        fontSize: 18, fontWeight: FontWeight.w800, letterSpacing: -0.4,
-                      )),
-                      SizedBox(height: 3),
-                      Text('FAN CONTROL FOR WINDOWS', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(
-                        fontSize: 9, letterSpacing: 1.2, fontWeight: FontWeight.w600, color: AppColors.muted,
-                      )),
-                    ],
+                  child: Text(
+                    'macndowsfan',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.4,
+                    ),
                   ),
                 ),
               ],
@@ -227,33 +255,46 @@ class _Header extends StatelessWidget {
           StatusPill(
             ok: snap.ok,
             hasError: snap.error != null,
-            label: snap.error != null && snap.fans.isNotEmpty ? 'Control error' : null,
+            label: snap.error != null && snap.fans.isNotEmpty
+                ? 'Control error'
+                : null,
           ),
           if (snap.updatedMs > 0) _Updated(updatedMs: snap.updatedMs),
           FilledButton.icon(
             onPressed: controller.restoreAutomatic,
-            icon: const Icon(Icons.restore_rounded, size: 16),
-            label: const Text('Restore automatic'),
-          ),
-          SizedBox(
-            height: 40,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextButton.icon(
-                  onPressed: onCompact,
-                  icon: const Icon(Icons.picture_in_picture_alt_outlined, size: 17),
-                  label: const Text('Widget'),
-                ),
-                IconButton(
-                  tooltip: 'Reconnect SMC',
-                  onPressed: controller.reconnect,
-                  icon: const Icon(Icons.refresh_rounded, size: 19),
-                ),
-                if (onQuit != null)
-                  TextButton(onPressed: onQuit, child: const Text('Quit')),
-              ],
+            icon: const Icon(Icons.restore_rounded, size: 15),
+            label: const Text('Restore auto'),
+            style: FilledButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              visualDensity: VisualDensity.compact,
             ),
+          ),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton(
+                tooltip: 'Compact widget',
+                onPressed: onCompact,
+                icon: const Icon(
+                  Icons.picture_in_picture_alt_outlined,
+                  size: 18,
+                ),
+                visualDensity: VisualDensity.compact,
+              ),
+              IconButton(
+                tooltip: 'Reconnect SMC',
+                onPressed: controller.reconnect,
+                icon: const Icon(Icons.refresh_rounded, size: 18),
+                visualDensity: VisualDensity.compact,
+              ),
+              if (onQuit != null)
+                IconButton(
+                  tooltip: 'Quit',
+                  onPressed: onQuit,
+                  icon: const Icon(Icons.power_settings_new_rounded, size: 18),
+                  visualDensity: VisualDensity.compact,
+                ),
+            ],
           ),
         ],
       ),
@@ -277,7 +318,11 @@ class _Logo extends StatelessWidget {
                 Expanded(
                   child: _LogoTile(
                     color: AppColors.accent,
-                    child: Icon(Icons.air_rounded, size: 13, color: Color(0xFF16210F)),
+                    child: Icon(
+                      Icons.air_rounded,
+                      size: 13,
+                      color: Color(0xFF16210F),
+                    ),
                   ),
                 ),
                 SizedBox(width: 3),
@@ -327,14 +372,21 @@ class _Updated extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final age =
-        (DateTime.now().millisecondsSinceEpoch - updatedMs).clamp(0, 999999);
-    final text = age < 1000
-        ? 'updated just now'
-        : 'updated ${(age / 1000).toStringAsFixed(1)}s ago';
+    final age = (DateTime.now().millisecondsSinceEpoch - updatedMs).clamp(
+      0,
+      999999,
+    );
+    final text = age < 1500
+        ? 'live'
+        : '${(age / 1000).toStringAsFixed(1)}s ago';
     return Text(
       text,
-      style: const TextStyle(fontSize: 10.5, color: AppColors.muted),
+      style: TextStyle(
+        fontSize: 10,
+        color: age < 3000
+            ? AppColors.green.withValues(alpha: 0.8)
+            : AppColors.muted,
+      ),
     );
   }
 }
@@ -348,21 +400,26 @@ class _ActionError extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
         color: AppColors.red.withValues(alpha: 0.08),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.red.withValues(alpha: 0.25)),
+        border: Border.all(color: AppColors.red.withValues(alpha: 0.22)),
       ),
       child: Row(
         children: [
-          const Icon(Icons.warning_amber_rounded,
-              size: 16, color: AppColors.red),
+          const Icon(
+            Icons.warning_amber_rounded,
+            size: 15,
+            color: AppColors.red,
+          ),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
               text,
-              style: const TextStyle(fontSize: 12, color: AppColors.red),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 11.5, color: AppColors.red),
             ),
           ),
         ],
@@ -410,32 +467,43 @@ class _FanColumn extends StatelessWidget {
       }
     }
 
+    final rpmHistory = controller.fanRpmHistory[fan.index] ?? const <double>[];
+    final unavailableReasons = <String>{
+      for (final profile in FanProfile.values)
+        if (controller.profileUnavailableReason(index, profile)
+            case final reason?)
+          reason,
+    };
+
     return Column(
       children: [
         if (fans.length > 1) ...[
           Wrap(
-            spacing: 8,
+            spacing: 6,
+            runSpacing: 6,
             children: [
               for (var i = 0; i < fans.length; i++)
                 ChoiceChip(
                   label: Text(fans[i].name),
                   selected: i == index,
                   onSelected: (_) => controller.selectFan(i),
+                  visualDensity: VisualDensity.compact,
                 ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
         ],
         GlassCard(
-          padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
           gradient: const LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [Color(0xFF344C3C), Color(0xFF222F28)],
+            colors: [Color(0xFF2E4337), Color(0xFF1B2722)],
           ),
           child: Column(
             children: [
               Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Expanded(
                     child: Column(
@@ -444,14 +512,14 @@ class _FanColumn extends StatelessWidget {
                         Text(
                           fan.name,
                           style: const TextStyle(
-                            fontSize: 19,
+                            fontSize: 18,
                             fontWeight: FontWeight.w800,
-                            letterSpacing: -0.4,
+                            letterSpacing: -0.3,
                           ),
                         ),
-                        const SizedBox(height: 3),
+                        const SizedBox(height: 2),
                         Text(
-                          '${fan.minRpm.round()} – ${fan.maxRpm.round()} RPM · ${fan.valueType}',
+                          '${fan.minRpm.round()}–${fan.maxRpm.round()} RPM',
                           style: const TextStyle(
                             fontSize: 11,
                             color: AppColors.muted,
@@ -460,101 +528,103 @@ class _FanColumn extends StatelessWidget {
                       ],
                     ),
                   ),
-                  _Tag(
-                    text: fan.forced ? 'FORCED' : 'AUTO',
-                    color: fan.forced ? AppColors.accent : AppColors.green,
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      _Tag(
+                        text: switch (fan.forced) {
+                          true => 'FORCED',
+                          false => 'AUTO',
+                          null => 'MODE UNKNOWN',
+                        },
+                        color: switch (fan.forced) {
+                          true => AppColors.accent,
+                          false => AppColors.green,
+                          null => AppColors.amber,
+                        },
+                      ),
+                      if (fan.target != null) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          'Target ${fan.target!.round()} RPM',
+                          style: const TextStyle(
+                            fontSize: 10.5,
+                            color: AppColors.muted,
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
-                  if (fan.target != null) ...[
-                    const SizedBox(width: 8),
-                    _Tag(
-                      text: 'TARGET ${fan.target!.round()}',
-                      color: AppColors.muted,
-                    ),
-                  ],
                 ],
               ),
-              const SizedBox(height: 6),
-              Center(
-                child: FanGauge(
-                  rpm: fan.actual,
-                  minRpm: fan.minRpm,
-                  maxRpm: fan.maxRpm,
-                  name: fan.name,
-                  size: 218,
-                ),
+              const SizedBox(height: 2),
+              FanGauge(
+                rpm: fan.actual,
+                minRpm: fan.minRpm,
+                maxRpm: fan.maxRpm,
+                name: fan.name,
+                size: 204,
               ),
-              const SizedBox(height: 4),
-              Wrap(
-                alignment: WrapAlignment.center,
-                spacing: 8,
-                runSpacing: 6,
-                children: [
-                  _Chip('mode key ${fan.modeKey}'),
-                  _Chip(fan.controllable ? 'controllable' : 'read-only'),
-                  if (setting.mode == ControlMode.constant)
-                    _Chip('profile ${setting.rpm.round()} RPM'),
-                  if (setting.mode == ControlMode.sensor)
-                    _Chip('sensor ${setting.sensor}'),
-                ],
+              const SizedBox(height: 8),
+              _RpmTrend(
+                history: rpmHistory,
+                target: fan.target,
+                minRpm: lo,
+                maxRpm: hi,
               ),
             ],
           ),
         ),
-        const SizedBox(height: 12),
-        IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                child: _StatTile(
-                  icon: Icons.speed_rounded,
-                  label: 'TARGET',
-                  value: fan.target == null ? '—' : fan.target!.round().toString(),
-                  unit: 'RPM',
-                  accent: AppColors.accent2,
-                  caption: setting.mode.label,
-                ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: _StatTile(
+                icon: Icons.speed_rounded,
+                label: 'TARGET',
+                value: fan.target == null
+                    ? '—'
+                    : fan.target!.round().toString(),
+                unit: 'RPM',
+                accent: AppColors.accent2,
+                caption: setting.mode.label,
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _StatTile(
-                  icon: Icons.local_fire_department_rounded,
-                  label: 'PEAK',
-                  value: peak == null ? '—' : peak.toStringAsFixed(0),
-                  unit: '°C',
-                  accent: tempColor(peak),
-                  caption: peakLabel,
-                ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _StatTile(
+                icon: Icons.local_fire_department_rounded,
+                label: 'PEAK TEMP',
+                value: peak == null ? '—' : peak.toStringAsFixed(0),
+                unit: '°C',
+                accent: tempColor(peak),
+                caption: peakLabel,
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _StatTile(
-                  icon: Icons.air_rounded,
-                  label: 'SPEED RANGE',
-                  value: fan.actual.isFinite && fan.maxRpm > fan.minRpm
-                      ? (fan.fraction * 100).round().toString()
-                      : '—',
-                  unit: '%',
-                  accent: AppColors.accent,
-                  caption: '${fan.minRpm.round()}–${fan.maxRpm.round()} RPM',
-                ),
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
         GlassCard(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const _SectionLabel('PROFILES'),
-              const SizedBox(height: 6),
-              const Text(
-                'Choose a preset, or adjust the controls below for a custom profile.',
-                style: TextStyle(fontSize: 11.5, color: AppColors.muted),
+              Row(
+                children: [
+                  const _SectionLabel('PROFILE'),
+                  const Spacer(),
+                  Text(
+                    setting.profile == FanProfile.custom.id
+                        ? 'Custom'
+                        : FanProfileX.fromId(setting.profile).label,
+                    style: const TextStyle(
+                      fontSize: 10.5,
+                      color: AppColors.muted,
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 8),
               Wrap(
                 spacing: 6,
                 runSpacing: 6,
@@ -562,49 +632,58 @@ class _FanColumn extends StatelessWidget {
                   for (final profile in FanProfile.values)
                     _ProfileChip(
                       label: profile.label,
-                      tooltip: controller.profileUnavailableReason(index, profile) ?? profile.hint,
+                      tooltip:
+                          controller.profileUnavailableReason(index, profile) ??
+                          profile.hint,
                       selected: setting.profile == profile.id,
-                      onTap: controller.profileUnavailableReason(index, profile) == null
+                      onTap:
+                          controller.profileUnavailableReason(index, profile) ==
+                              null
                           ? () => controller.applyProfile(index, profile)
                           : null,
                     ),
                 ],
               ),
-              for (final profile in FanProfile.values)
-                if (controller.profileUnavailableReason(index, profile) case final reason?)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: Text(
-                      reason,
-                      style: const TextStyle(fontSize: 11, color: AppColors.muted),
-                    ),
+              const SizedBox(height: 8),
+              SizedBox(
+                height: 16,
+                child: Text(
+                  unavailableReasons.isEmpty ? '' : unavailableReasons.first,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    color: AppColors.muted,
+                    height: 1.3,
                   ),
+                ),
+              ),
             ],
           ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
         GlassCard(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const _SectionLabel('CONTROL MODE'),
+              const _SectionLabel('CONTROL'),
               const SizedBox(height: 8),
               SegmentedButton<ControlMode>(
                 segments: const [
                   ButtonSegment(
                     value: ControlMode.automatic,
-                    icon: Icon(Icons.auto_mode_rounded, size: 16),
-                    label: Text('Automatic'),
+                    icon: Icon(Icons.auto_mode_rounded, size: 15),
+                    label: Text('Auto'),
                   ),
                   ButtonSegment(
                     value: ControlMode.constant,
-                    icon: Icon(Icons.speed_rounded, size: 16),
+                    icon: Icon(Icons.speed_rounded, size: 15),
                     label: Text('Constant'),
                   ),
                   ButtonSegment(
                     value: ControlMode.sensor,
-                    icon: Icon(Icons.thermostat_rounded, size: 16),
+                    icon: Icon(Icons.thermostat_rounded, size: 15),
                     label: Text('Sensor'),
                   ),
                 ],
@@ -614,45 +693,35 @@ class _FanColumn extends StatelessWidget {
                 onSelectionChanged: (selection) =>
                     controller.setMode(index, selection.first),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 12),
               AnimatedSize(
-                duration: const Duration(milliseconds: 240),
+                duration: const Duration(milliseconds: 220),
                 curve: Curves.easeOutCubic,
                 alignment: Alignment.topCenter,
                 child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 220),
+                  duration: const Duration(milliseconds: 200),
                   switchInCurve: Curves.easeOut,
                   switchOutCurve: Curves.easeIn,
-                  transitionBuilder: (child, animation) => FadeTransition(
-                    opacity: animation,
-                    child: SlideTransition(
-                      position: Tween<Offset>(
-                        begin: const Offset(0, 0.03),
-                        end: Offset.zero,
-                      ).animate(animation),
-                      child: child,
-                    ),
-                  ),
                   child: switch (setting.mode) {
                     ControlMode.automatic => _AutomaticControls(
-                        key: const ValueKey('auto'),
-                        fan: fan,
-                      ),
+                      key: const ValueKey('auto'),
+                      fan: fan,
+                    ),
                     ControlMode.constant => _ConstantControls(
-                        key: const ValueKey('constant'),
-                        controller: controller,
-                        index: index,
-                        setting: setting,
-                        minRpm: lo,
-                        maxRpm: hi,
-                      ),
+                      key: const ValueKey('constant'),
+                      controller: controller,
+                      index: index,
+                      setting: setting,
+                      minRpm: lo,
+                      maxRpm: hi,
+                    ),
                     ControlMode.sensor => _SensorControls(
-                        key: const ValueKey('sensor'),
-                        controller: controller,
-                        index: index,
-                        setting: setting,
-                        fan: fan,
-                      ),
+                      key: const ValueKey('sensor'),
+                      controller: controller,
+                      index: index,
+                      setting: setting,
+                      fan: fan,
+                    ),
                   },
                 ),
               ),
@@ -673,24 +742,23 @@ class _AutomaticControls extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
         color: AppColors.green.withValues(alpha: 0.05),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.green.withValues(alpha: 0.16)),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.green.withValues(alpha: 0.14)),
       ),
       child: Row(
         children: [
-          const Icon(Icons.shield_outlined, color: AppColors.green, size: 20),
-          const SizedBox(width: 12),
+          const Icon(Icons.shield_outlined, color: AppColors.green, size: 18),
+          const SizedBox(width: 10),
           Expanded(
             child: Text(
-              'The Mac firmware decides the speed for ${fan.name}. '
-              'Thermal policy stays untouched.',
+              'Firmware controls ${fan.name}.',
               style: const TextStyle(
-                fontSize: 12,
+                fontSize: 11.5,
                 color: AppColors.muted,
-                height: 1.45,
+                height: 1.35,
               ),
             ),
           ),
@@ -727,22 +795,22 @@ class _ConstantControls extends StatelessWidget {
           children: [
             const Text(
               'Target speed',
-              style: TextStyle(fontSize: 12, color: AppColors.muted),
+              style: TextStyle(fontSize: 11.5, color: AppColors.muted),
             ),
             const Spacer(),
-            _ValueChip(
-              '${setting.rpm.round()} RPM',
-              AppColors.accent,
-            ),
+            _ValueChip('${setting.rpm.round()} RPM', AppColors.accent),
           ],
         ),
-        Slider(
-          value: setting.rpm.clamp(minRpm, maxRpm).toDouble(),
-          min: minRpm,
-          max: maxRpm,
-          divisions: divisions,
-          label: '${setting.rpm.round()} RPM',
-          onChanged: (v) => controller.setRpm(index, v),
+        SliderTheme(
+          data: SliderTheme.of(context).copyWith(trackHeight: 5),
+          child: Slider(
+            value: setting.rpm.clamp(minRpm, maxRpm).toDouble(),
+            min: minRpm,
+            max: maxRpm,
+            divisions: divisions,
+            label: '${setting.rpm.round()} RPM',
+            onChanged: (v) => controller.setRpm(index, v),
+          ),
         ),
         Row(
           children: [
@@ -750,20 +818,20 @@ class _ConstantControls extends StatelessWidget {
               label: 'Min',
               onTap: () => controller.setRpm(index, minRpm),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 6),
             _PresetChip(
               label: 'Mid',
               onTap: () => controller.setRpm(index, mid),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 6),
             _PresetChip(
               label: 'Max',
               onTap: () => controller.setRpm(index, maxRpm),
             ),
             const Spacer(),
             Text(
-              '${minRpm.round()} – ${maxRpm.round()} RPM',
-              style: const TextStyle(fontSize: 10.5, color: AppColors.muted),
+              '${minRpm.round()}–${maxRpm.round()}',
+              style: const TextStyle(fontSize: 10, color: AppColors.muted),
             ),
           ],
         ),
@@ -793,47 +861,43 @@ class _SensorControls extends StatelessWidget {
     final current = controller.tempValue(setting.sensor);
     final lo = fan.minRpm > 0 ? fan.minRpm : 800.0;
     final hi = fan.maxRpm > lo ? fan.maxRpm : lo + 1;
-    final target = sensorTarget(current, setting.startTemp, setting.maxTemp, lo, hi);
+    final target = sensorTarget(
+      current,
+      setting.startTemp,
+      setting.maxTemp,
+      lo,
+      hi,
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            const Text(
-              'Follow sensor',
-              style: TextStyle(fontSize: 12, color: AppColors.muted),
-            ),
-            const Spacer(),
-          ],
-        ),
-        const SizedBox(height: 6),
         Container(
-          height: 44,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
+          height: 40,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
           decoration: BoxDecoration(
             color: Colors.white.withValues(alpha: 0.03),
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(10),
             border: Border.all(color: AppColors.border),
           ),
           child: DropdownButtonHideUnderline(
             child: DropdownButton<String>(
               value: hasSensor ? setting.sensor : null,
               hint: const Text(
-                'Select a sensor',
-                style: TextStyle(fontSize: 12, color: AppColors.muted),
+                'Select sensor',
+                style: TextStyle(fontSize: 11.5, color: AppColors.muted),
               ),
               isExpanded: true,
               dropdownColor: AppColors.card2,
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(10),
               icon: const Icon(Icons.expand_more_rounded, size: 18),
-              style: const TextStyle(fontSize: 12, color: AppColors.text),
+              style: const TextStyle(fontSize: 11.5, color: AppColors.text),
               items: [
                 for (final t in temps)
                   DropdownMenuItem(
                     value: t.key,
                     child: Text(
-                      '${t.label} · ${t.key}${t.value == null ? '' : '  ${t.value!.toStringAsFixed(1)} °C'}',
+                      '${t.label}${t.value == null ? '' : '  ${t.value!.toStringAsFixed(0)}°C'}',
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
@@ -844,9 +908,9 @@ class _SensorControls extends StatelessWidget {
             ),
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 6),
         _SliderRow(
-          label: 'Start at',
+          label: 'Start',
           value: setting.startTemp,
           min: 30,
           max: math.max(31, setting.maxTemp - 1),
@@ -854,25 +918,21 @@ class _SensorControls extends StatelessWidget {
           onChanged: (v) => controller.setTemperatures(index, start: v),
         ),
         _SliderRow(
-          label: 'Full speed at',
+          label: 'Full speed',
           value: setting.maxTemp,
           min: setting.startTemp + 1,
           max: 105,
           suffix: ' °C',
           onChanged: (v) => controller.setTemperatures(index, max: v),
         ),
-        const SizedBox(height: 2),
-        const Text(
-          'The fan runs at minimum speed below the start temperature and reaches maximum speed at the full-speed temperature.',
-          style: TextStyle(fontSize: 11, color: AppColors.muted, height: 1.4),
-        ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 6),
         FanCurve(
           start: setting.startTemp,
           max: setting.maxTemp,
           minRpm: lo,
           maxRpm: hi,
           currentTemp: current,
+          currentRpm: fan.actual.isFinite ? fan.actual : null,
         ),
         const SizedBox(height: 6),
         Row(
@@ -880,18 +940,15 @@ class _SensorControls extends StatelessWidget {
             Expanded(
               child: Text(
                 current == null
-                    ? '${setting.sensor} unavailable · maximum speed requested'
-                    : '${setting.sensor} now ${current.toStringAsFixed(1)} °C',
+                    ? '${setting.sensor} unavailable · max speed requested'
+                    : '${setting.sensor} ${current.toStringAsFixed(1)}°C  →  ~${target.round()} RPM',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: 11,
+                  fontSize: 10.5,
                   color: current == null ? AppColors.amber : AppColors.muted,
                 ),
               ),
-            ),
-            const SizedBox(width: 8),
-            Tooltip(
-              message: 'Estimated curve target; the actual target may differ while readings are smoothed.',
-              child: _ValueChip('~${target.round()} RPM', AppColors.accent),
             ),
           ],
         ),
@@ -927,25 +984,20 @@ class _SliderRow extends StatelessWidget {
           children: [
             Text(
               label,
-              style: const TextStyle(fontSize: 11.5, color: AppColors.muted),
+              style: const TextStyle(fontSize: 11, color: AppColors.muted),
             ),
             const Spacer(),
             Text(
               '${v.round()}$suffix',
-              style: const TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w600,
-              ),
+              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
             ),
           ],
         ),
         SizedBox(
-          height: 34,
-          child: Slider(
-            value: v,
-            min: min,
-            max: hi,
-            onChanged: onChanged,
+          height: 30,
+          child: SliderTheme(
+            data: SliderTheme.of(context).copyWith(trackHeight: 4),
+            child: Slider(value: v, min: min, max: hi, onChanged: onChanged),
           ),
         ),
       ],
@@ -969,8 +1021,9 @@ class _SensorsPanel extends StatelessWidget {
       if (v == null || !v.isFinite) continue;
       if (hottest == null || v > hottest.value!) hottest = t;
     }
-    final hero = hottest;
-    final rest = temps.where((t) => t.key != hero?.key).toList();
+
+    // Stable order so each sensor keeps a permanent slot and graphs never move.
+    final ordered = [...temps]..sort((a, b) => a.key.compareTo(b.key));
 
     void follow(TempReading t) {
       controller.setSensor(controller.selectedFan, t.key);
@@ -988,8 +1041,11 @@ class _SensorsPanel extends StatelessWidget {
           runSpacing: 6,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            const Icon(Icons.thermostat_rounded,
-                size: 17, color: AppColors.muted),
+            const Icon(
+              Icons.thermostat_rounded,
+              size: 17,
+              color: AppColors.muted,
+            ),
             const Text(
               'Temperature sensors',
               style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
@@ -1014,58 +1070,58 @@ class _SensorsPanel extends StatelessWidget {
               ),
             ),
           )
-        else ...[
-          if (hero != null) Tooltip(
-            message: '${sensorHint(hero.key)}\n\nClick to follow ${hero.label}',
-            child: SensorCard(
-              reading: hero,
-              history: controller.history[hero.key] ?? const [],
-              hero: true,
-              badge: 'HOTTEST',
-              selected: following(hero),
-              onTap: () => follow(hero),
-            ),
-          ),
-          if (rest.isNotEmpty) ...[
-            if (hero != null) const SizedBox(height: 12),
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final columns = constraints.maxWidth > 780
-                    ? 3
-                    : constraints.maxWidth > 420
-                        ? 2
-                        : 1;
-                const gap = 12.0;
-                final width =
-                    (constraints.maxWidth - gap * (columns - 1)) / columns;
-                return Wrap(
-                  spacing: gap,
-                  runSpacing: gap,
-                  children: [
-                    for (final t in rest)
-                      SizedBox(
-                        width: width,
-                        child: Tooltip(
-                          message:
-                              '${sensorHint(t.key)}\n\nClick to follow ${t.label}',
+        else
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final columns = constraints.maxWidth > 780
+                  ? 3
+                  : constraints.maxWidth > 420
+                  ? 2
+                  : 1;
+              const gap = 12.0;
+              final width =
+                  (constraints.maxWidth - gap * (columns - 1)) / columns;
+              return Wrap(
+                spacing: gap,
+                runSpacing: gap,
+                children: [
+                  for (final t in ordered)
+                    SizedBox(
+                      width: width,
+                      height: _sensorSlotHeight,
+                      child: Tooltip(
+                        message:
+                            '${sensorHint(t.key)}\n\nClick to follow ${t.label}',
+                        child: GestureDetector(
+                          onSecondaryTapUp: (details) => _showSensorMenu(
+                            context,
+                            details.globalPosition,
+                            t,
+                            controller,
+                            following(t),
+                          ),
                           child: SensorCard(
                             reading: t,
                             history: controller.history[t.key] ?? const [],
+                            hero: false,
+                            badge: t.key == hottest?.key ? 'HOTTEST' : null,
                             selected: following(t),
                             onTap: () => follow(t),
                           ),
                         ),
                       ),
-                  ],
-                );
-              },
-            ),
-          ],
-        ],
+                    ),
+                ],
+              );
+            },
+          ),
       ],
     );
   }
 }
+
+/// Fixed height for every sensor slot so sparkline graphs never resize or move.
+const double _sensorSlotHeight = 150;
 
 class _StatTile extends StatelessWidget {
   const _StatTile({
@@ -1087,32 +1143,29 @@ class _StatTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return GlassCard(
-      padding: const EdgeInsets.fromLTRB(13, 12, 13, 12),
-      radius: 16,
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      radius: 14,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Row(
             children: [
               Icon(icon, size: 13, color: accent),
               const SizedBox(width: 5),
-              Expanded(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 8.5,
-                    letterSpacing: 1.3,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.muted,
-                  ),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 8.5,
+                  letterSpacing: 1.2,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.muted,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
@@ -1122,10 +1175,10 @@ class _StatTile extends StatelessWidget {
                   TextSpan(
                     text: value,
                     style: TextStyle(
-                      fontSize: 22,
+                      fontSize: 21,
                       height: 1,
                       fontWeight: FontWeight.w800,
-                      letterSpacing: -0.6,
+                      letterSpacing: -0.5,
                       color: accent,
                       fontFeatures: const [FontFeature.tabularFigures()],
                     ),
@@ -1142,7 +1195,7 @@ class _StatTile extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(height: 5),
+          const SizedBox(height: 3),
           Text(
             caption,
             maxLines: 1,
@@ -1163,40 +1216,33 @@ class _Footer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final snap = controller.snapshot;
     final savedAt = controller.savedAt;
     return Row(
       children: [
-        _Chip(snap.modeStyle ?? 'SMC'),
-        if (snap.keyCount != null) ...[
-          const SizedBox(width: 6),
-          _Chip('${snap.keyCount} keys'),
-        ],
-        const Spacer(),
+        const Icon(Icons.memory_rounded, size: 12, color: AppColors.muted),
+        const SizedBox(width: 4),
+        Expanded(
+          child: Text(
+            'SMC ${controller.snapshot.modeStyle ?? 'connected'}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 10, color: AppColors.muted),
+          ),
+        ),
         if (controller.applying)
-          const Row(
-            children: [
-              SizedBox(
-                width: 11,
-                height: 11,
-                child: CircularProgressIndicator(strokeWidth: 1.6),
-              ),
-              SizedBox(width: 8),
-              Text(
-                'Applying…',
-                style: TextStyle(fontSize: 10.5, color: AppColors.muted),
-              ),
-            ],
+          const Text(
+            'Applying…',
+            style: TextStyle(fontSize: 10, color: AppColors.muted),
           )
         else if (savedAt != null)
           Text(
             'Saved ${_clock(savedAt)}',
-            style: const TextStyle(fontSize: 10.5, color: AppColors.muted),
+            style: const TextStyle(fontSize: 10, color: AppColors.muted),
           ),
-        const SizedBox(width: 12),
+        const SizedBox(width: 10),
         Text(
           'v$version',
-          style: const TextStyle(fontSize: 10.5, color: AppColors.muted),
+          style: const TextStyle(fontSize: 10, color: AppColors.muted),
         ),
       ],
     );
@@ -1241,8 +1287,11 @@ class _ErrorView extends StatelessWidget {
                           color: AppColors.red.withValues(alpha: 0.25),
                         ),
                       ),
-                      child: const Icon(Icons.cloud_off_rounded,
-                          color: AppColors.red, size: 22),
+                      child: const Icon(
+                        Icons.cloud_off_rounded,
+                        color: AppColors.red,
+                        size: 22,
+                      ),
                     ),
                     const SizedBox(width: 14),
                     const Expanded(
@@ -1260,16 +1309,14 @@ class _ErrorView extends StatelessWidget {
                           Text(
                             'The fan and temperature hardware is not reachable.',
                             style: TextStyle(
-                                fontSize: 11.5, color: AppColors.muted),
+                              fontSize: 11.5,
+                              color: AppColors.muted,
+                            ),
                           ),
                         ],
                       ),
                     ),
-                    StatusPill(
-                      ok: false,
-                      hasError: true,
-                      label: 'offline',
-                    ),
+                    StatusPill(ok: false, hasError: true, label: 'offline'),
                   ],
                 ),
                 const SizedBox(height: 18),
@@ -1313,7 +1360,9 @@ class _ErrorView extends StatelessWidget {
                     Text(
                       'v$version',
                       style: const TextStyle(
-                          fontSize: 10.5, color: AppColors.muted),
+                        fontSize: 10.5,
+                        color: AppColors.muted,
+                      ),
                     ),
                   ],
                 ),
@@ -1441,18 +1490,190 @@ class _Chip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.035),
+        color: Colors.white.withValues(alpha: 0.03),
         borderRadius: BorderRadius.circular(999),
         border: Border.all(color: AppColors.border),
       ),
       child: Text(
         text,
-        style: const TextStyle(fontSize: 10, color: AppColors.muted),
+        style: const TextStyle(fontSize: 9.5, color: AppColors.muted),
       ),
     );
   }
+}
+
+class _RpmTrend extends StatelessWidget {
+  const _RpmTrend({
+    required this.history,
+    required this.target,
+    required this.minRpm,
+    required this.maxRpm,
+  });
+
+  final List<double> history;
+  final double? target;
+  final double minRpm;
+  final double maxRpm;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.border.withValues(alpha: 0.7)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Text(
+                'RPM TREND',
+                style: TextStyle(
+                  fontSize: 8.5,
+                  letterSpacing: 1.2,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.muted,
+                ),
+              ),
+              const Spacer(),
+              if (target != null)
+                Text(
+                  'target ${target!.round()}',
+                  style: const TextStyle(
+                    fontSize: 9.5,
+                    color: AppColors.accent2,
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          SizedBox(
+            height: 52,
+            width: double.infinity,
+            child: CustomPaint(
+              painter: _RpmTrendPainter(
+                history: history,
+                target: target,
+                minRpm: minRpm,
+                maxRpm: maxRpm,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RpmTrendPainter extends CustomPainter {
+  _RpmTrendPainter({
+    required this.history,
+    required this.target,
+    required this.minRpm,
+    required this.maxRpm,
+  });
+
+  final List<double> history;
+  final double? target;
+  final double minRpm;
+  final double maxRpm;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final lo = minRpm > 0 ? minRpm : 0.0;
+    var hi = maxRpm > lo ? maxRpm : lo + 1000;
+    if (history.isNotEmpty) {
+      final hMax = history.reduce(math.max);
+      if (hMax > hi) hi = hMax;
+    }
+    if (target != null && target! > hi) hi = target!;
+    hi += (hi - lo) * 0.05;
+    if (hi - lo < 1) hi = lo + 1;
+
+    double yFor(double v) =>
+        size.height - ((v - lo) / (hi - lo)).clamp(0.0, 1.0) * size.height;
+
+    final grid = Paint()
+      ..color = Colors.white.withValues(alpha: 0.05)
+      ..strokeWidth = 1;
+    for (var i = 0; i <= 2; i++) {
+      final y = size.height * i / 2;
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), grid);
+    }
+
+    if (target != null && target!.isFinite) {
+      final ty = yFor(target!);
+      final dash = Paint()
+        ..color = AppColors.accent2.withValues(alpha: 0.35)
+        ..strokeWidth = 1;
+      var x = 0.0;
+      while (x < size.width) {
+        canvas.drawLine(
+          Offset(x, ty),
+          Offset(math.min(x + 5, size.width), ty),
+          dash,
+        );
+        x += 9;
+      }
+    }
+
+    if (history.length < 2) {
+      return;
+    }
+
+    final points = <Offset>[
+      for (var i = 0; i < history.length; i++)
+        Offset(
+          size.width * i / (history.length - 1),
+          yFor(history[i].clamp(lo, hi)),
+        ),
+    ];
+    final path = Path()..moveTo(points.first.dx, points.first.dy);
+    for (var i = 1; i < points.length; i++) {
+      final p = points[i - 1];
+      final c = points[i];
+      final m = Offset((p.dx + c.dx) / 2, (p.dy + c.dy) / 2);
+      path.quadraticBezierTo(p.dx, p.dy, m.dx, m.dy);
+    }
+    path.lineTo(points.last.dx, points.last.dy);
+
+    final fill = Path.from(path)
+      ..lineTo(points.last.dx, size.height)
+      ..lineTo(points.first.dx, size.height)
+      ..close();
+    canvas.drawPath(
+      fill,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            AppColors.accent.withValues(alpha: 0.22),
+            AppColors.accent.withValues(alpha: 0.0),
+          ],
+        ).createShader(Rect.fromLTWH(0, 0, size.width, size.height)),
+    );
+    canvas.drawPath(
+      path,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..color = AppColors.accent.withValues(alpha: 0.95),
+    );
+    canvas.drawCircle(points.last, 3.2, Paint()..color = Colors.white);
+    canvas.drawCircle(points.last, 1.8, Paint()..color = AppColors.accent);
+  }
+
+  @override
+  bool shouldRepaint(covariant _RpmTrendPainter old) => true;
 }
 
 class _Tag extends StatelessWidget {
@@ -1481,6 +1702,281 @@ class _Tag extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Host system monitoring (CPU load, CPU clock, memory) with its own graphs.
+class _SystemPanel extends StatelessWidget {
+  const _SystemPanel({required this.controller});
+
+  final MonitorController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final m = controller.sysMetrics;
+    final hasCpu = m.cpuCount > 0;
+    final hasClock = m.cpuMhz > 0;
+    final hasMem = m.memTotalMb > 0;
+    final cards = <_MetricCard>[
+      _MetricCard(
+        label: 'CPU LOAD',
+        value: hasCpu ? '${m.cpuLoad.toStringAsFixed(0)}%' : '—',
+        caption: hasCpu ? '${m.cpuCount} logical cores' : 'unavailable',
+        history: controller.cpuLoadHistory,
+        color: AppColors.cyan,
+        unit: '%',
+        title: 'CPU load',
+      ),
+      _MetricCard(
+        label: 'CPU CLOCK',
+        value: hasClock ? m.cpuMhz.toStringAsFixed(0) : '—',
+        caption: hasClock ? 'MHz current' : 'unavailable',
+        history: controller.cpuMhzHistory,
+        color: AppColors.accent2,
+        unit: 'MHz',
+        title: 'CPU clock speed',
+      ),
+      _MetricCard(
+        label: 'MEMORY',
+        value: hasMem ? m.memUsedMb.toStringAsFixed(0) : '—',
+        caption: hasMem
+            ? 'of ${(m.memTotalMb / 1024).toStringAsFixed(1)} GB (${m.memPercent.toStringAsFixed(0)}%)'
+            : 'unavailable',
+        history: controller.memHistory,
+        color: AppColors.green,
+        unit: '%',
+        title: 'Memory usage',
+      ),
+    ];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            const Icon(Icons.memory_rounded, size: 17, color: AppColors.muted),
+            const Text(
+              'System monitor',
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+            ),
+            _Chip(hasCpu ? 'live' : 'n/a'),
+            const Text(
+              'right-click a graph for full history',
+              style: TextStyle(fontSize: 10.5, color: AppColors.muted),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final columns = constraints.maxWidth > 780
+                ? 3
+                : constraints.maxWidth > 420
+                ? 2
+                : 1;
+            const gap = 12.0;
+            final width =
+                (constraints.maxWidth - gap * (columns - 1)) / columns;
+            return Wrap(
+              spacing: gap,
+              runSpacing: gap,
+              children: [
+                for (final card in cards)
+                  SizedBox(
+                    width: width,
+                    height: _metricSlotHeight,
+                    child: card,
+                  ),
+              ],
+            );
+          },
+        ),
+      ],
+    );
+  }
+}
+
+const double _metricSlotHeight = 150;
+
+class _MetricCard extends StatelessWidget {
+  const _MetricCard({
+    required this.label,
+    required this.value,
+    required this.caption,
+    required this.history,
+    required this.color,
+    required this.unit,
+    required this.title,
+  });
+
+  final String label;
+  final String value;
+  final String caption;
+  final List<double> history;
+  final Color color;
+  final String unit;
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onSecondaryTapUp: (details) =>
+          _showMetricMenu(context, details.globalPosition, this),
+      child: GlassCard(
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+        radius: 16,
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color.lerp(AppColors.card2, color, 0.10)!, AppColors.card],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    label,
+                    style: const TextStyle(
+                      fontSize: 9.5,
+                      letterSpacing: 1,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.muted,
+                    ),
+                  ),
+                ),
+                Text(
+                  value,
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.3,
+                    color: color,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 2),
+            Text(
+              caption,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 9.5, color: AppColors.muted),
+            ),
+            const SizedBox(height: 8),
+            Expanded(
+              child: ActivitySparkline(
+                history: history,
+                color: color,
+                height: 44,
+                showRange: true,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+Future<void> _showSensorMenu(
+  BuildContext context,
+  Offset position,
+  TempReading reading,
+  MonitorController controller,
+  bool following,
+) async {
+  final selected = await showMenu<String>(
+    context: context,
+    position: RelativeRect.fromLTRB(
+      position.dx,
+      position.dy,
+      position.dx,
+      position.dy,
+    ),
+    items: [
+      const PopupMenuItem(
+        value: 'history',
+        child: Text('View full temperature history'),
+      ),
+      if (!following)
+        const PopupMenuItem(value: 'follow', child: Text('Follow this sensor')),
+    ],
+  );
+  if (selected == 'history') {
+    if (!context.mounted) return;
+    await _showHistoryDialog(
+      context,
+      title: '${reading.label} (${reading.key})',
+      history: controller.history[reading.key] ?? const [],
+      color: tempColor(reading.value),
+      unit: '°C',
+    );
+  } else if (selected == 'follow') {
+    controller.setSensor(controller.selectedFan, reading.key);
+    controller.setMode(controller.selectedFan, ControlMode.sensor);
+  }
+}
+
+Future<void> _showMetricMenu(
+  BuildContext context,
+  Offset position,
+  _MetricCard card,
+) async {
+  final selected = await showMenu<String>(
+    context: context,
+    position: RelativeRect.fromLTRB(
+      position.dx,
+      position.dy,
+      position.dx,
+      position.dy,
+    ),
+    items: [
+      PopupMenuItem(
+        value: 'history',
+        child: Text('View full ${card.title} history'),
+      ),
+    ],
+  );
+  if (selected == 'history') {
+    if (!context.mounted) return;
+    await _showHistoryDialog(
+      context,
+      title: card.title,
+      history: card.history,
+      color: card.color,
+      unit: card.unit,
+    );
+  }
+}
+
+Future<void> _showHistoryDialog(
+  BuildContext context, {
+  required String title,
+  required List<double> history,
+  required Color color,
+  String unit = '',
+}) {
+  return showDialog<void>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: Text(title),
+      content: SizedBox(
+        width: 720,
+        child: HistoryChart(history: history, color: color, unit: unit),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(dialogContext).pop(),
+          child: const Text('Close'),
+        ),
+      ],
+    ),
+  );
 }
 
 class _ValueChip extends StatelessWidget {
@@ -1591,7 +2087,3 @@ class _ProfileChip extends StatelessWidget {
     );
   }
 }
-
-
-
-

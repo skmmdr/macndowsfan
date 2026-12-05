@@ -32,10 +32,17 @@ ${UnStrStr}
 
 !define APPNAME "macndowsfan"
 !define APPEXE "macndowsfan.exe"
-!define APPVERSION "0.3.0"
+!define APPVERSION "0.3.5"
 !define PUBLISHER "macndowsfan"
 !define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\macndowsfan"
 !define ROOT "${__FILEDIR__}\.."
+
+Var AppleSMCWasRunning
+Var AppleSMCStopAttempted
+Var AppleSMCOriginalImagePath
+Var AppleSMCOriginalStart
+Var AppleSMCServiceCreated
+Var AppleSMCConfigChanged
 
 Name "${APPNAME}"
 OutFile "${__FILEDIR__}\output\macndowsfan-setup-${APPVERSION}.exe"
@@ -71,11 +78,90 @@ Function .onInit
   SetRegView 64
 FunctionEnd
 
+Function .onInstFailed
+  ; Restore the previous service configuration after a failed upgrade where possible.
+  ${If} $AppleSMCConfigChanged == 1
+    ${If} $AppleSMCServiceCreated == 1
+      nsExec::ExecToLog 'sc.exe stop AppleSMC'
+      StrCpy $3 0
+      ${Do}
+        nsExec::ExecToStack 'sc.exe query AppleSMC'
+        Pop $0
+        Pop $1
+        ${StrStr} $2 $1 "STOPPED"
+        ${If} $2 != ""
+          nsExec::ExecToLog 'sc.exe delete AppleSMC'
+          ${ExitDo}
+        ${EndIf}
+        IntOp $3 $3 + 1
+        ${If} $3 >= 20
+          ${ExitDo}
+        ${EndIf}
+        Sleep 500
+      ${Loop}
+    ${Else}
+      nsExec::ExecToLog 'sc.exe config AppleSMC binPath= "$AppleSMCOriginalImagePath" start= $AppleSMCOriginalStart'
+      ${If} $AppleSMCWasRunning == 1
+        nsExec::ExecToLog 'sc.exe start AppleSMC'
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+FunctionEnd
+
 Section "macndowsfan" SecMain
   SetShellVarContext all
   SetRegView 64
 
   !insertmacro RequireAppClosed install
+
+  ; Terminate any conflicting third-party fan apps holding the exclusive \\.\APPLESMC lock.
+  nsExec::ExecToLog 'taskkill.exe /F /IM MacsFanControl.exe'
+
+  ; Capture service configuration and require a confirmed STOPPED state before extraction.
+  StrCpy $AppleSMCWasRunning 0
+  StrCpy $AppleSMCStopAttempted 0
+  StrCpy $AppleSMCServiceCreated 0
+  StrCpy $AppleSMCConfigChanged 0
+  ReadRegStr $AppleSMCOriginalImagePath HKLM "SYSTEM\CurrentControlSet\Services\AppleSMC" "ImagePath"
+  ReadRegDWORD $AppleSMCOriginalStart HKLM "SYSTEM\CurrentControlSet\Services\AppleSMC" "Start"
+  ${If} $AppleSMCOriginalImagePath != ""
+    nsExec::ExecToStack 'sc.exe query AppleSMC'
+    Pop $0
+    Pop $1
+    ${If} $0 != 0
+      MessageBox MB_OK|MB_ICONSTOP "Could not query the AppleSMC driver service. The installation was aborted." /SD IDOK
+      SetErrorLevel 1
+      Abort
+    ${EndIf}
+    ${StrStr} $2 $1 "STOPPED"
+    ${If} $2 == ""
+      StrCpy $AppleSMCWasRunning 1
+      StrCpy $AppleSMCStopAttempted 1
+      nsExec::ExecToLog 'sc.exe stop AppleSMC'
+    ${EndIf}
+    StrCpy $3 0
+    ${Do}
+      nsExec::ExecToStack 'sc.exe query AppleSMC'
+      Pop $0
+      Pop $1
+      ${If} $0 != 0
+        MessageBox MB_OK|MB_ICONSTOP "Could not query the AppleSMC driver service while stopping it. The installation was aborted." /SD IDOK
+        SetErrorLevel 1
+        Abort
+      ${EndIf}
+      ${StrStr} $2 $1 "STOPPED"
+      ${If} $2 != ""
+        ${ExitDo}
+      ${EndIf}
+      IntOp $3 $3 + 1
+      ${If} $3 >= 20
+        MessageBox MB_OK|MB_ICONSTOP "The AppleSMC driver service did not stop. The installation was aborted so its driver remains unchanged." /SD IDOK
+        SetErrorLevel 1
+        Abort
+      ${EndIf}
+      Sleep 500
+    ${Loop}
+  ${EndIf}
 
   ; Clean registry entries written by older 32-bit installer builds.
   SetRegView 32
@@ -103,10 +189,8 @@ Section "macndowsfan" SecMain
   WriteRegDWORD HKLM "${UNINSTKEY}" "NoModify" 1
   WriteRegDWORD HKLM "${UNINSTKEY}" "NoRepair" 1
 
-  ; Start with Windows for the user who ran the installer, hidden in the tray.
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${APPNAME}" '"$INSTDIR\${APPEXE}" --startup'
 
-  ; Check and install Microsoft Visual C++ 2015-2022 x64 runtime if not installed
   ReadRegDWORD $0 HKLM "SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64" "Installed"
   ${If} $0 != 1
     DetailPrint "Installing Microsoft Visual C++ 2015-2022 Redistributable (x64)..."
@@ -116,34 +200,110 @@ Section "macndowsfan" SecMain
     Delete "$PLUGINSDIR\VC_redist.x64.exe"
   ${EndIf}
 
-  ; Ensure the signed applesmc.sys driver is present in the install folder
+  ; The build script verifies this bundled driver before NSIS is invoked.
   ${IfNot} ${FileExists} "$INSTDIR\applesmc.sys"
-    IfFileExists "${ROOT}\installer\redist\applesmc.sys" 0 +2
-      File /oname=$INSTDIR\applesmc.sys "${ROOT}\installer\redist\applesmc.sys"
+    MessageBox MB_ICONSTOP|MB_OK "The AppleSMC driver was not found. The installation was aborted." /SD IDOK
+    SetErrorLevel 1
+    Abort
   ${EndIf}
 
-  ; Terminate any conflicting third-party fan apps holding the exclusive \\.\APPLESMC lock
-  nsExec::ExecToLog 'taskkill.exe /F /IM MacsFanControl.exe'
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Macs Fan Control"
   DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Run" "Macs Fan Control"
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "MacsFanControl"
   DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Run" "MacsFanControl"
 
-  ; Configure and start AppleSMC kernel driver service pointing to our local copy
+  ; Configure and validate the AppleSMC service before starting it.
   ReadRegStr $0 HKLM "SYSTEM\CurrentControlSet\Services\AppleSMC" "ImagePath"
   ${If} $0 != ""
-    ; Switch service to our local driver copy
-    nsExec::ExecToLog 'sc.exe config AppleSMC binPath= "\??\$INSTDIR\applesmc.sys"'
-    DetailPrint "Configuring AppleSMC driver for boot start..."
-    nsExec::ExecToLog 'sc.exe config AppleSMC start= auto'
-    nsExec::ExecToLog 'sc.exe start AppleSMC'
-  ${ElseIf} ${FileExists} "$INSTDIR\applesmc.sys"
-    DetailPrint "Creating AppleSMC kernel driver service..."
-    nsExec::ExecToLog 'sc.exe create AppleSMC type= kernel start= auto error= normal binPath= "\??\$INSTDIR\applesmc.sys" DisplayName= "Apple SMC service"'
-    nsExec::ExecToLog 'sc.exe start AppleSMC'
+    StrCpy $AppleSMCConfigChanged 1
+    nsExec::ExecToStack 'sc.exe config AppleSMC binPath= "\??\$INSTDIR\applesmc.sys"'
+    Pop $0
+    Pop $1
+    ${If} $0 != 0
+      MessageBox MB_OK|MB_ICONSTOP "Could not configure the AppleSMC driver service. The installation was aborted." /SD IDOK
+      SetErrorLevel 1
+      Abort
+    ${EndIf}
+    nsExec::ExecToStack 'sc.exe config AppleSMC start= auto'
+    Pop $0
+    Pop $1
+    ${If} $0 != 0
+      MessageBox MB_OK|MB_ICONSTOP "Could not configure AppleSMC to start automatically. The installation was aborted." /SD IDOK
+      SetErrorLevel 1
+      Abort
+    ${EndIf}
   ${Else}
-    MessageBox MB_ICONEXCLAMATION|MB_OK "The AppleSMC driver was not found.$\r$\n$\r$\nmacndowsfan was installed, but fans and temperature sensors will not be accessible until applesmc.sys is present."
+    nsExec::ExecToStack 'sc.exe create AppleSMC type= kernel start= auto error= normal binPath= "\??\$INSTDIR\applesmc.sys" DisplayName= "Apple SMC service"'
+    Pop $0
+    Pop $1
+    ${If} $0 != 0
+      MessageBox MB_OK|MB_ICONSTOP "Could not create the AppleSMC driver service. The installation was aborted." /SD IDOK
+      SetErrorLevel 1
+      Abort
+    ${EndIf}
+    StrCpy $AppleSMCServiceCreated 1
+    StrCpy $AppleSMCConfigChanged 1
   ${EndIf}
+
+  nsExec::ExecToStack 'sc.exe qc AppleSMC'
+  Pop $0
+  Pop $1
+  ${If} $0 != 0
+    MessageBox MB_OK|MB_ICONSTOP "Could not query the AppleSMC driver service configuration. The installation was aborted." /SD IDOK
+    SetErrorLevel 1
+    Abort
+  ${EndIf}
+  ${StrStr} $2 $1 "AUTO_START"
+  ${If} $2 == ""
+    MessageBox MB_OK|MB_ICONSTOP "AppleSMC was not configured for automatic start. The installation was aborted." /SD IDOK
+    SetErrorLevel 1
+    Abort
+  ${EndIf}
+
+  ReadRegStr $0 HKLM "SYSTEM\CurrentControlSet\Services\AppleSMC" "ImagePath"
+  ${StrStr} $2 $0 "$INSTDIR\applesmc.sys"
+  ${If} $2 == ""
+    MessageBox MB_OK|MB_ICONSTOP "AppleSMC was not configured to use the installed driver. The installation was aborted." /SD IDOK
+    SetErrorLevel 1
+    Abort
+  ${EndIf}
+
+  nsExec::ExecToStack 'sc.exe start AppleSMC'
+  Pop $0
+  Pop $1
+  ${If} $0 != 0
+    MessageBox MB_OK|MB_ICONSTOP "Could not start the AppleSMC driver service. The installation was aborted." /SD IDOK
+    SetErrorLevel 1
+    Abort
+  ${EndIf}
+  StrCpy $3 0
+  ${Do}
+    nsExec::ExecToStack 'sc.exe query AppleSMC'
+    Pop $0
+    Pop $1
+    ${If} $0 != 0
+      MessageBox MB_OK|MB_ICONSTOP "Could not query AppleSMC after starting it. The installation was aborted." /SD IDOK
+      SetErrorLevel 1
+      Abort
+    ${EndIf}
+    ${StrStr} $2 $1 "RUNNING"
+    ${If} $2 != ""
+      ${ExitDo}
+    ${EndIf}
+    ${StrStr} $2 $1 "STOPPED"
+    ${If} $2 != ""
+      MessageBox MB_OK|MB_ICONSTOP "AppleSMC stopped unexpectedly after it was started. The installation was aborted." /SD IDOK
+      SetErrorLevel 1
+      Abort
+    ${EndIf}
+    IntOp $3 $3 + 1
+    ${If} $3 >= 20
+      MessageBox MB_OK|MB_ICONSTOP "AppleSMC did not reach the RUNNING state. The installation was aborted." /SD IDOK
+      SetErrorLevel 1
+      Abort
+    ${EndIf}
+    Sleep 500
+  ${Loop}
 SectionEnd
 
 Section "Uninstall"
@@ -151,23 +311,62 @@ Section "Uninstall"
 
   !insertmacro RequireAppClosed uninstall
 
-  ; Remove both 32- and 64-bit registry views (old builds registered 32-bit).
   SetRegView 32
   DeleteRegKey HKLM "${UNINSTKEY}"
   DeleteRegKey HKLM "Software\macndowsfan"
   SetRegView 64
 
-  ; Remove the SMC service only if it was created against our local driver copy.
+  ; Delete only our service, and only after a confirmed STOPPED state.
   ReadRegStr $0 HKLM "SYSTEM\CurrentControlSet\Services\AppleSMC" "ImagePath"
-  StrCmp $0 "\??\$INSTDIR\applesmc.sys" 0 +3
-    nsExec::ExecToLog 'sc.exe stop AppleSMC'
-    nsExec::ExecToLog 'sc.exe delete AppleSMC'
+  ${If} $0 == "\??\$INSTDIR\applesmc.sys"
+    nsExec::ExecToStack 'sc.exe query AppleSMC'
+    Pop $0
+    Pop $1
+    ${If} $0 != 0
+      MessageBox MB_OK|MB_ICONSTOP "Could not query AppleSMC while uninstalling. The service was not deleted." /SD IDOK
+      SetErrorLevel 1
+      Abort
+    ${EndIf}
+    ${UnStrStr} $2 $1 "STOPPED"
+    ${If} $2 == ""
+      nsExec::ExecToLog 'sc.exe stop AppleSMC'
+    ${EndIf}
+    StrCpy $3 0
+    ${Do}
+      nsExec::ExecToStack 'sc.exe query AppleSMC'
+      Pop $0
+      Pop $1
+      ${If} $0 != 0
+        MessageBox MB_OK|MB_ICONSTOP "Could not query AppleSMC while uninstalling. The service was not deleted." /SD IDOK
+        SetErrorLevel 1
+        Abort
+      ${EndIf}
+      ${UnStrStr} $2 $1 "STOPPED"
+      ${If} $2 != ""
+        ${ExitDo}
+      ${EndIf}
+      IntOp $3 $3 + 1
+      ${If} $3 >= 20
+        MessageBox MB_OK|MB_ICONSTOP "AppleSMC did not stop. The service was not deleted." /SD IDOK
+        SetErrorLevel 1
+        Abort
+      ${EndIf}
+      Sleep 500
+    ${Loop}
+    nsExec::ExecToStack 'sc.exe delete AppleSMC'
+    Pop $0
+    Pop $1
+    ${If} $0 != 0
+      MessageBox MB_OK|MB_ICONSTOP "Could not delete the AppleSMC driver service." /SD IDOK
+      SetErrorLevel 1
+      Abort
+    ${EndIf}
+  ${EndIf}
 
   Delete "$DESKTOP\${APPNAME}.lnk"
   Delete "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk"
   Delete "$SMPROGRAMS\${APPNAME}\Uninstall ${APPNAME}.lnk"
   RMDir "$SMPROGRAMS\${APPNAME}"
-
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${APPNAME}"
   DeleteRegKey HKLM "${UNINSTKEY}"
   DeleteRegKey HKLM "Software\macndowsfan"

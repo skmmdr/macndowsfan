@@ -122,20 +122,11 @@ pub fn load() -> Settings {
     }
 }
 
-pub fn save(settings: &Settings) {
+pub fn save(settings: &Settings) -> std::io::Result<()> {
     let dir = app_dir();
-    if let Err(e) = fs::create_dir_all(&dir) {
-        log(&format!("cannot create {dir:?}: {e}"));
-        return;
-    }
-    match serde_json::to_string_pretty(settings) {
-        Ok(text) => {
-            if let Err(e) = fs::write(config_path(), text) {
-                log(&format!("cannot write settings: {e}"));
-            }
-        }
-        Err(e) => log(&format!("cannot serialize settings: {e}")),
-    }
+    fs::create_dir_all(&dir)?;
+    let text = serde_json::to_string_pretty(settings).map_err(std::io::Error::other)?;
+    fs::write(config_path(), text)
 }
 
 pub fn log(msg: &str) {

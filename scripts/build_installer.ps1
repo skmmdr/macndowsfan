@@ -41,6 +41,10 @@ $redistDir = Join-Path $root "installer\redist"
 $vcRedist = Join-Path $redistDir "VC_redist.x64.exe"
 $driverSys = Join-Path $redistDir "applesmc.sys"
 
+if (-not (Test-Path $driverSys)) {
+    throw "Signed AppleSMC driver not found: $driverSys"
+}
+
 if (-not (Test-Path $vcRedist)) {
     Write-Host "==> Downloading VC_redist.x64.exe to $vcRedist" -ForegroundColor Yellow
     New-Item -ItemType Directory -Force $redistDir | Out-Null
@@ -64,13 +68,13 @@ if ($LASTEXITCODE -ne 0) {
     throw "makensis failed with exit code $LASTEXITCODE"
 }
 
-$outputExe = Join-Path $root "installer\output\macndowsfan-setup-0.3.0.exe"
+$outputExe = Join-Path $root "installer\output\macndowsfan-setup-0.3.5.exe"
 if (Test-Path $outputExe) {
     $sizeMb = [Math]::Round(((Get-Item $outputExe).Length / 1MB), 2)
     Write-Host "==> Successfully created $outputExe ($sizeMb MB)" -ForegroundColor Green
 
     if (-not $NoCopyDist) {
         Copy-Item $outputExe $distDir -Force
-        Write-Host "==> Copied to $distDir\macndowsfan-setup-0.3.0.exe" -ForegroundColor Green
+        Write-Host "==> Copied to $distDir\macndowsfan-setup-0.3.5.exe" -ForegroundColor Green
     }
 }

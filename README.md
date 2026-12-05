@@ -8,15 +8,16 @@ The app is a Rust reimplementation of Macs Fan Control, with two frontends
 sharing the same Rust SMC core:
 
 * **Flutter UI** — bento dashboard with a live RPM gauge, temperature tiles
-  with sparklines, constant/sensor fan curves, click-to-follow sensors, dark
-  native window.
+  with sparklines, constant/sensor fan curves, click-to-follow sensors, a
+  system monitor (CPU load, CPU clock, memory) with its own graphs, right-click
+  any graph for the full history, and a dark native window.
 * **egui app** — lightweight fallback, plus `--probe` / `--selftest` CLI
   diagnostics.
 
 ## Install (recommended)
 
 ```powershell
-.\dist\macndowsfan-setup-0.3.0.exe
+.\dist\macndowsfan-setup-0.3.5.exe
 ```
 
 Installs to `C:\Program Files\macndowsfan` and:
@@ -134,7 +135,7 @@ against ~10 % for the full dashboard.
 
 Prerequisites on this machine (already installed):
 
-* Flutter 3.47.9 at `%LOCALAPPDATA%\dev\flutter`
+* Flutter 3.50.0 at `%LOCALAPPDATA%\dev\flutter`
 * Visual Studio Build Tools 2022 with the C++ desktop workload
 * Rust MSVC toolchain (`rustup toolchain install stable-x86_64-pc-windows-msvc`)
 
@@ -157,7 +158,7 @@ Automated build script (locates NSIS and packages all prerequisites):
 powershell -ExecutionPolicy Bypass -File .\scripts\build_installer.ps1
 ```
 
-The script verifies prerequisites in `installer\redist\`, ensures VC++ runtime DLLs are present in `dist\`, invokes NSIS 3.11, and writes the output setup binary to `installer\output\macndowsfan-setup-0.3.0.exe` and `dist\macndowsfan-setup-0.3.0.exe`.
+The script verifies prerequisites in `installer\redist\`, ensures the VC++ runtime DLLs and `applesmc.sys` are present in `dist\`, invokes NSIS 3.11, and writes the output setup binary to `installer\output\macndowsfan-setup-0.3.5.exe` and `dist\macndowsfan-setup-0.3.5.exe`.
 
 ### Icon
 
@@ -290,6 +291,6 @@ state when its tray icon is hard to reach.
 ## License
 
 MIT. Not affiliated with Crystalidea. The project does not bundle or
-redistribute Macs Fan Control or `applesmc.sys`; the installer may copy the
-signed driver already present on the machine into its own folder so the SMC
-service keeps working after Macs Fan Control is removed.
+redistribute Macs Fan Control. The installer bundles the signed `applesmc.sys`
+driver from `installer\redist\` and provisions the SMC service from that local
+copy, so Macs Fan Control is not required.

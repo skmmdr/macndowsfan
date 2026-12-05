@@ -19,14 +19,15 @@ class StatusPill extends StatelessWidget {
     final color = hasError
         ? AppColors.red
         : ok
-            ? AppColors.green
-            : AppColors.amber;
-    final text = label ??
+        ? AppColors.green
+        : AppColors.amber;
+    final text =
+        label ??
         (hasError
             ? 'SMC unavailable'
             : ok
-                ? 'SMC connected'
-                : 'Connecting…');
+            ? 'SMC connected'
+            : 'Connecting…');
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),

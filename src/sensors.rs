@@ -1,4 +1,4 @@
-﻿//! Temperature sensors. The iMac SMC exposes a stable set of temperature keys;
+//! Temperature sensors. The iMac SMC exposes a stable set of temperature keys;
 //! we probe a curated list and keep the ones that exist on this machine.
 
 use crate::smc::{key_from_str, KeyInfo, Smc};
@@ -74,4 +74,3 @@ pub fn detect(smc: &Smc) -> Vec<SensorDesc> {
     }
     out
 }
-

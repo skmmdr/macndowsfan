@@ -34,8 +34,8 @@ class _GlassCardState extends State<GlassCard> {
     final borderColor = widget.highlight
         ? AppColors.accent.withValues(alpha: 0.55)
         : _hover && widget.hoverable
-            ? AppColors.accent.withValues(alpha: 0.30)
-            : widget.borderColor ?? AppColors.border;
+        ? AppColors.accent.withValues(alpha: 0.30)
+        : widget.borderColor ?? AppColors.border;
 
     final content = AnimatedContainer(
       duration: const Duration(milliseconds: 180),

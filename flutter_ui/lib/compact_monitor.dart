@@ -70,7 +70,9 @@ class CompactMonitor extends StatelessWidget {
         final setting = controller.fanSetting(index);
 
         final temps = snap.temps;
-        final key = sensorKey ?? setting?.sensor ??
+        final key =
+            sensorKey ??
+            setting?.sensor ??
             (temps.isNotEmpty ? temps.first.key : null);
 
         TempReading? sensor;
@@ -100,12 +102,7 @@ class CompactMonitor extends StatelessWidget {
                 _topBar(snap.ok, size, scale),
                 const SizedBox(height: 2),
                 Expanded(
-                  child: _readings(
-                    fan,
-                    sensor?.value,
-                    sensor?.label,
-                    scale,
-                  ),
+                  child: _readings(fan, sensor?.value, sensor?.label, scale),
                 ),
                 SizedBox(height: 4 * scale),
                 _speedBar(fan, scale),
@@ -117,11 +114,14 @@ class CompactMonitor extends StatelessWidget {
                       controller.actionError!,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: AppColors.red, fontSize: 9 * scale),
+                      style: TextStyle(
+                        color: AppColors.red,
+                        fontSize: 9 * scale,
+                      ),
                     ),
                   )
                 else
-                  _bottomRow(temps, key, fans, setting, snap.ok, scale),
+                  _bottomRow(temps, key, fans, fan, setting, snap.ok, scale),
               ],
             ),
           ),
@@ -184,16 +184,20 @@ class CompactMonitor extends StatelessWidget {
     );
   }
 
-  Widget _readings(FanReading? fan, double? temp, String? sensorLabel,
-      double scale) {
+  Widget _readings(
+    FanReading? fan,
+    double? temp,
+    String? sensorLabel,
+    double scale,
+  ) {
     final rpm = fan == null || !fan.actual.isFinite
         ? '—'
         : fan.actual.round().toString();
     final detail = fan == null
         ? 'no fan'
         : (fan.target == null
-            ? fan.name
-            : '${fan.name} → ${fan.target!.round()}');
+              ? fan.name
+              : '${fan.name} → ${fan.target!.round()}');
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.end,
@@ -205,51 +209,53 @@ class CompactMonitor extends StatelessWidget {
             decoration: BoxDecoration(
               color: AppColors.card,
               borderRadius: BorderRadius.circular(10 * scale),
-              border: Border.all(color: AppColors.accent.withValues(alpha: 0.16)),
+              border: Border.all(
+                color: AppColors.accent.withValues(alpha: 0.16),
+              ),
             ),
             child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.end,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.baseline,
-                  textBaseline: TextBaseline.alphabetic,
-                  children: [
-                    Text(
-                      rpm,
-                      style: TextStyle(
-                        fontSize: 30 * scale,
-                        height: 1,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -1.2,
-                        color: fan == null ? AppColors.muted : AppColors.text,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.end,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.baseline,
+                    textBaseline: TextBaseline.alphabetic,
+                    children: [
+                      Text(
+                        rpm,
+                        style: TextStyle(
+                          fontSize: 30 * scale,
+                          height: 1,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -1.2,
+                          color: fan == null ? AppColors.muted : AppColors.text,
+                        ),
                       ),
-                    ),
-                    SizedBox(width: 3 * scale),
-                    Text(
-                      'RPM',
-                      style: TextStyle(
-                        fontSize: 9 * scale,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: 0.6,
-                        color: AppColors.muted,
+                      SizedBox(width: 3 * scale),
+                      Text(
+                        'RPM',
+                        style: TextStyle(
+                          fontSize: 9 * scale,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: 0.6,
+                          color: AppColors.muted,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-              SizedBox(height: 2 * scale),
-              Text(
-                detail,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 8 * scale, color: AppColors.muted),
-              ),
-            ],
+                SizedBox(height: 2 * scale),
+                Text(
+                  detail,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 8 * scale, color: AppColors.muted),
+                ),
+              ],
             ),
           ),
         ),
@@ -264,48 +270,48 @@ class CompactMonitor extends StatelessWidget {
               border: Border.all(color: AppColors.border),
             ),
             child: Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            mainAxisAlignment: MainAxisAlignment.end,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerRight,
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.baseline,
-                  textBaseline: TextBaseline.alphabetic,
-                  children: [
-                    Text(
-                      temp == null ? '—' : temp.toStringAsFixed(0),
-                      style: TextStyle(
-                        fontSize: 26 * scale,
-                        height: 1,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -0.8,
-                        color: tempColor(temp),
+              crossAxisAlignment: CrossAxisAlignment.end,
+              mainAxisAlignment: MainAxisAlignment.end,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerRight,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.baseline,
+                    textBaseline: TextBaseline.alphabetic,
+                    children: [
+                      Text(
+                        temp == null ? '—' : temp.toStringAsFixed(0),
+                        style: TextStyle(
+                          fontSize: 26 * scale,
+                          height: 1,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.8,
+                          color: tempColor(temp),
+                        ),
                       ),
-                    ),
-                    SizedBox(width: 1),
-                    Text(
-                      '°C',
-                      style: TextStyle(
-                        fontSize: 11 * scale,
-                        fontWeight: FontWeight.w500,
-                        color: tempColor(temp).withValues(alpha: 0.75),
+                      SizedBox(width: 1),
+                      Text(
+                        '°C',
+                        style: TextStyle(
+                          fontSize: 11 * scale,
+                          fontWeight: FontWeight.w500,
+                          color: tempColor(temp).withValues(alpha: 0.75),
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-              SizedBox(height: 2 * scale),
-              Text(
-                sensorLabel ?? (sensorKey ?? 'no sensor'),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.right,
-                style: TextStyle(fontSize: 8 * scale, color: AppColors.muted),
-              ),
-            ],
+                SizedBox(height: 2 * scale),
+                Text(
+                  sensorLabel ?? (sensorKey ?? 'no sensor'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.right,
+                  style: TextStyle(fontSize: 8 * scale, color: AppColors.muted),
+                ),
+              ],
             ),
           ),
         ),
@@ -344,16 +350,18 @@ class CompactMonitor extends StatelessWidget {
     List<TempReading> temps,
     String? key,
     List<FanReading> fans,
+    FanReading? fan,
     FanSetting? setting,
     bool ok,
     double scale,
   ) {
     final hasKey = key != null && temps.any((t) => t.key == key);
-    final mode = switch (setting?.mode) {
-      ControlMode.automatic => 'AUTO',
-      ControlMode.constant => 'FIX ${setting!.rpm.round()}',
-      ControlMode.sensor => 'SENSOR',
-      null => '—',
+    final mode = switch ((fan?.forced, setting?.mode)) {
+      (null, _) => 'MODE UNKNOWN',
+      (false, _) => 'AUTO',
+      (true, ControlMode.constant) => 'FIX ${setting!.rpm.round()}',
+      (true, ControlMode.sensor) => 'SENSOR',
+      (true, _) => 'FORCED',
     };
     return SizedBox(
       height: 22 * scale,
@@ -467,9 +475,14 @@ class _MiniButton extends StatelessWidget {
             child: icon != null
                 ? Icon(icon, size: 12 * scale, color: AppColors.muted)
                 : Container(
-                    padding: EdgeInsets.symmetric(horizontal: 4 * scale, vertical: 1.5 * scale),
+                    padding: EdgeInsets.symmetric(
+                      horizontal: 4 * scale,
+                      vertical: 1.5 * scale,
+                    ),
                     decoration: BoxDecoration(
-                      color: highlighted ? AppColors.accent.withValues(alpha: 0.14) : null,
+                      color: highlighted
+                          ? AppColors.accent.withValues(alpha: 0.14)
+                          : null,
                       borderRadius: BorderRadius.circular(4 * scale),
                     ),
                     child: Text(

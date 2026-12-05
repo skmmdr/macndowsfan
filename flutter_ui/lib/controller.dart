@@ -3,6 +3,7 @@ import 'dart:ffi';
 
 import 'package:flutter/foundation.dart';
 
+import 'activity_store.dart';
 import 'core_ffi.dart';
 import 'models.dart';
 
@@ -14,7 +15,13 @@ class MonitorController extends ChangeNotifier {
 
   Snapshot snapshot = Snapshot.empty;
   Settings settings = Settings.empty();
+  SystemMetrics sysMetrics = SystemMetrics.empty;
   final Map<String, List<double>> history = {};
+  final Map<int, List<double>> fanRpmHistory = {};
+  final Map<int, List<double>> fanTargetHistory = {};
+  final List<double> cpuLoadHistory = [];
+  final List<double> cpuMhzHistory = [];
+  final List<double> memHistory = [];
 
   bool applying = false;
   String? actionError;
@@ -24,30 +31,73 @@ class MonitorController extends ChangeNotifier {
   Timer? _timer;
   Timer? _debounce;
   int _ticks = 0;
+  bool _exiting = false;
+  bool _historyDirty = false;
+
+  /// Retained samples per series. Sparklines show the last [sparkWindow]; the
+  /// full-history view shows the whole buffer.
+  static const int _historyCap = 600;
+  static const int sparkWindow = 72;
 
   void start() {
     final raw = api.getSettings(handle);
     settings = Settings.fromJson(raw);
+    _loadHistory();
     _tick();
-    // Reapply the saved profile so reopening the app behaves like the
-    // original Macs Fan Control.
-    _apply();
     _timer = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
   }
 
-  void _tick() {
-    _ticks++;
-    // Retry the SMC every 5 s while it is unavailable, so the app recovers by
-    // itself once the AppleSMC driver is installed or Macs Fan Control quits.
-    if (!snapshot.ok && _ticks % 5 == 0) {
-      snapshot = Snapshot.fromJson(api.reconnect(handle));
+  void _loadHistory() {
+    final saved = ActivityStore.load();
+    for (final e in saved.history.entries) {
+      history[e.key] = e.value;
     }
-    // mf_tick samples and reapplies the stored profile, so sensor curves keep
-    // tracking the temperature every second.
-    final j = api.tick(handle);
-    snapshot = Snapshot.fromJson(j);
-    _ensureSettings();
-    _recordHistory();
+    for (final e in saved.fanRpmHistory.entries) {
+      fanRpmHistory[e.key] = e.value;
+    }
+    for (final e in saved.fanTargetHistory.entries) {
+      fanTargetHistory[e.key] = e.value;
+    }
+    cpuLoadHistory.addAll(saved.cpuLoadHistory);
+    cpuMhzHistory.addAll(saved.cpuMhzHistory);
+    memHistory.addAll(saved.memHistory);
+  }
+
+  void _saveHistory() {
+    ActivityStore(
+      history: history,
+      fanRpmHistory: fanRpmHistory,
+      fanTargetHistory: fanTargetHistory,
+      cpuLoadHistory: cpuLoadHistory,
+      cpuMhzHistory: cpuMhzHistory,
+      memHistory: memHistory,
+    ).save();
+    _historyDirty = false;
+  }
+
+  void _tick() {
+    try {
+      _ticks++;
+      // Retry the SMC every 5 s while it is unavailable, so the app recovers by
+      // itself once the AppleSMC driver is installed or Macs Fan Control quits.
+      if (!snapshot.ok && _ticks % 5 == 0) {
+        snapshot = Snapshot.fromJson(api.reconnect(handle));
+      }
+      // mf_tick samples and reapplies the stored profile, so sensor curves keep
+      // tracking the temperature every second.
+      final j = api.tick(handle);
+      snapshot = Snapshot.fromJson(j);
+      _ensureSettings();
+      _recordHistory();
+      _recordSysMetrics();
+      if (_historyDirty && _ticks % 10 == 0) _saveHistory();
+    } catch (error, stack) {
+      snapshot = snapshot.copyWith(
+        ok: false,
+        error: 'Core communication error: $error',
+      );
+      debugPrint('controller tick failed: $error\n$stack');
+    }
     notifyListeners();
   }
 
@@ -57,8 +107,42 @@ class MonitorController extends ChangeNotifier {
       if (v == null || !v.isFinite) continue;
       final list = history.putIfAbsent(t.key, () => <double>[]);
       list.add(v);
-      if (list.length > 72) list.removeAt(0);
+      if (list.length > _historyCap) list.removeAt(0);
+      _historyDirty = true;
     }
+    for (final f in snapshot.fans) {
+      final rpm = fanRpmHistory.putIfAbsent(f.index, () => <double>[]);
+      if (f.actual.isFinite) {
+        rpm.add(f.actual);
+        if (rpm.length > _historyCap) rpm.removeAt(0);
+        _historyDirty = true;
+      }
+      final target = fanTargetHistory.putIfAbsent(f.index, () => <double>[]);
+      final t = f.target;
+      if (t != null && t.isFinite) {
+        target.add(t);
+        if (target.length > _historyCap) target.removeAt(0);
+        _historyDirty = true;
+      }
+    }
+  }
+
+  void _recordSysMetrics() {
+    try {
+      sysMetrics = SystemMetrics.fromJson(api.sysMetrics(handle));
+      _append(cpuLoadHistory, sysMetrics.cpuLoad);
+      _append(cpuMhzHistory, sysMetrics.cpuMhz);
+      _append(memHistory, sysMetrics.memPercent);
+    } catch (error) {
+      debugPrint('controller sys metrics failed: $error');
+    }
+  }
+
+  void _append(List<double> list, double value) {
+    if (!value.isFinite) return;
+    list.add(value);
+    if (list.length > _historyCap) list.removeAt(0);
+    _historyDirty = true;
   }
 
   void _ensureSettings() {
@@ -105,6 +189,7 @@ class MonitorController extends ChangeNotifier {
   }
 
   void updateFan(int index, void Function(FanSetting setting) mutate) {
+    if (_exiting) return;
     final setting = fanSetting(index);
     if (setting == null) return;
     mutate(setting);
@@ -121,7 +206,7 @@ class MonitorController extends ChangeNotifier {
     if (profile != FanProfile.automatic &&
         profile != FanProfile.custom &&
         fanReading(index)?.controllable != true) {
-      return '${profile.label} is unavailable: the fan or its SMC speed limits could not be verified.';
+      return 'Manual control is unavailable: the fan or its SMC speed limits could not be verified.';
     }
     final sensor = profile.requiredSensor;
     if (sensor != null) {
@@ -134,6 +219,7 @@ class MonitorController extends ChangeNotifier {
   }
 
   void applyProfile(int index, FanProfile profile) {
+    if (_exiting) return;
     final setting = fanSetting(index);
     if (setting == null) return;
     final reason = profileUnavailableReason(index, profile);
@@ -182,7 +268,8 @@ class MonitorController extends ChangeNotifier {
   }
 
   void setMode(int index, ControlMode mode) {
-    if (mode != ControlMode.automatic && fanReading(index)?.controllable != true) {
+    if (mode != ControlMode.automatic &&
+        fanReading(index)?.controllable != true) {
       actionError = 'Manual control is unavailable: the fan or its SMC speed limits could not be verified.';
       notifyListeners();
       return;
@@ -208,46 +295,71 @@ class MonitorController extends ChangeNotifier {
     _debounce = Timer(const Duration(milliseconds: 220), _apply);
   }
 
-  Future<void> _apply() async {
-    final result = api.apply(handle, settings.toJson());
-    applying = false;
-    if (result['ok'] == true) {
-      actionError = null;
-      savedAt = DateTime.now();
-    } else {
-      actionError = result['error']?.toString() ?? 'failed to apply settings';
+  void _apply() {
+    try {
+      final result = api.apply(handle, settings.toJson());
+      if (result['ok'] == true) {
+        actionError = null;
+        savedAt = DateTime.now();
+        snapshot = Snapshot.fromJson(api.sample(handle));
+      } else {
+        actionError = result['error']?.toString() ?? 'failed to apply settings';
+      }
+    } catch (error, stack) {
+      actionError = 'Core communication error: $error';
+      debugPrint('controller apply failed: $error\n$stack');
+    } finally {
+      applying = false;
+      notifyListeners();
     }
-    if (result['ok'] == true) {
-      snapshot = Snapshot.fromJson(api.sample(handle));
-    }
-    notifyListeners();
   }
 
   void restoreAutomatic() {
+    if (_exiting) return;
+    _debounce?.cancel();
+    applying = false;
     for (final f in settings.fans) {
       f.mode = ControlMode.automatic;
       f.profile = FanProfile.automatic.id;
     }
-    final result = api.restoreAuto(handle);
-    actionError = result['ok'] == true
-        ? null
-        : result['error']?.toString() ?? 'Failed to restore automatic fan control';
-    _scheduleApply();
+    try {
+      final result = api.restoreAuto(handle);
+      if (result['ok'] == true) {
+        actionError = null;
+        savedAt = DateTime.now();
+        snapshot = Snapshot.fromJson(api.sample(handle));
+      } else {
+        actionError =
+            result['error']?.toString() ??
+            'Failed to restore automatic fan control';
+      }
+    } catch (error, stack) {
+      actionError = 'Core communication error: $error';
+      debugPrint('controller restore automatic failed: $error\n$stack');
+    }
     notifyListeners();
   }
 
   void reconnect() {
-    snapshot = Snapshot.fromJson(api.reconnect(handle));
-    _ensureSettings();
+    if (_exiting) return;
+    try {
+      snapshot = Snapshot.fromJson(api.reconnect(handle));
+      _ensureSettings();
+    } catch (error, stack) {
+      actionError = 'Core communication error: $error';
+      debugPrint('controller reconnect failed: $error\n$stack');
+    }
     notifyListeners();
   }
 
   bool prepareExit() {
+    if (_exiting) return true;
     // Keep the saved profile, but do not quit until restoration is confirmed.
     try {
       final result = api.suspend(handle);
       if (result['ok'] != true) {
-        actionError = result['error']?.toString() ??
+        actionError =
+            result['error']?.toString() ??
             'Failed to restore automatic fan control';
         notifyListeners();
         return false;
@@ -259,6 +371,8 @@ class MonitorController extends ChangeNotifier {
     }
     _timer?.cancel();
     _debounce?.cancel();
+    _exiting = true;
+    if (_historyDirty) _saveHistory();
     return true;
   }
 
@@ -266,6 +380,7 @@ class MonitorController extends ChangeNotifier {
   void dispose() {
     _timer?.cancel();
     _debounce?.cancel();
+    if (_historyDirty) _saveHistory();
     try {
       api.destroy(handle);
     } catch (_) {}

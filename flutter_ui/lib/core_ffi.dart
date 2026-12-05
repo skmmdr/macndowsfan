@@ -29,28 +29,35 @@ class CoreApi {
     return CoreApi._(dll);
   }
 
-  late final _CreateDart _create =
-      _dll.lookupFunction<_CreateNative, _CreateDart>('mf_create');
-  late final _HandleStringDart _sample =
-      _dll.lookupFunction<_HandleStringNative, _HandleStringDart>('mf_sample');
-  late final _HandleStringDart _tick =
-      _dll.lookupFunction<_HandleStringNative, _HandleStringDart>('mf_tick');
+  late final _CreateDart _create = _dll
+      .lookupFunction<_CreateNative, _CreateDart>('mf_create');
+  late final _HandleStringDart _sample = _dll
+      .lookupFunction<_HandleStringNative, _HandleStringDart>('mf_sample');
+  late final _HandleStringDart _tick = _dll
+      .lookupFunction<_HandleStringNative, _HandleStringDart>('mf_tick');
   late final _HandleStringDart _getSettings = _dll
-      .lookupFunction<_HandleStringNative, _HandleStringDart>('mf_get_settings');
+      .lookupFunction<_HandleStringNative, _HandleStringDart>(
+        'mf_get_settings',
+      );
   late final _HandleStringDart _reconnect = _dll
       .lookupFunction<_HandleStringNative, _HandleStringDart>('mf_reconnect');
   late final _HandleStringDart _restoreAuto = _dll
-      .lookupFunction<_HandleStringNative, _HandleStringDart>('mf_restore_auto');
-  late final _HandleStringDart _suspend =
-      _dll.lookupFunction<_HandleStringNative, _HandleStringDart>('mf_suspend');
-  late final _ApplyDart _apply =
-      _dll.lookupFunction<_ApplyNative, _ApplyDart>('mf_apply');
-  late final _VoidHandleDart _destroy =
-      _dll.lookupFunction<_VoidHandleNative, _VoidHandleDart>('mf_destroy');
+      .lookupFunction<_HandleStringNative, _HandleStringDart>(
+        'mf_restore_auto',
+      );
+  late final _HandleStringDart _suspend = _dll
+      .lookupFunction<_HandleStringNative, _HandleStringDart>('mf_suspend');
+  late final _HandleStringDart _sysMetrics = _dll
+      .lookupFunction<_HandleStringNative, _HandleStringDart>('mf_sys_metrics');
+  late final _ApplyDart _apply = _dll.lookupFunction<_ApplyNative, _ApplyDart>(
+    'mf_apply',
+  );
+  late final _VoidHandleDart _destroy = _dll
+      .lookupFunction<_VoidHandleNative, _VoidHandleDart>('mf_destroy');
   late final _FreeStringDart _freeString = _dll
       .lookupFunction<_FreeStringNative, _FreeStringDart>('mf_free_string');
-  late final _NoArgStringDart _version =
-      _dll.lookupFunction<_NoArgStringNative, _NoArgStringDart>('mf_version');
+  late final _NoArgStringDart _version = _dll
+      .lookupFunction<_NoArgStringNative, _NoArgStringDart>('mf_version');
 
   Pointer<Void> create() => _create();
 
@@ -74,8 +81,14 @@ class CoreApi {
 
   Map<String, dynamic> suspend(Pointer<Void> handle) => _take(_suspend(handle));
 
+  /// Host system metrics (CPU load, CPU clock, memory). Called once per second.
+  Map<String, dynamic> sysMetrics(Pointer<Void> handle) =>
+      _take(_sysMetrics(handle));
+
   Map<String, dynamic> apply(
-      Pointer<Void> handle, Map<String, dynamic> settings) {
+    Pointer<Void> handle,
+    Map<String, dynamic> settings,
+  ) {
     final text = jsonEncode(settings).toNativeUtf8();
     try {
       return _take(_apply(handle, text));

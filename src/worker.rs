@@ -112,44 +112,47 @@ fn run(shared: Arc<Shared>, events: Receiver<Event>) {
                     }
                 }
             }
-            let refresh = last_sensor_refresh.map_or(true, |t| t.elapsed() >= Duration::from_secs(10));
+            let refresh =
+                last_sensor_refresh.map_or(true, |t| t.elapsed() >= Duration::from_secs(10));
             if refresh {
                 m.refresh_sensors();
                 last_sensor_refresh = Some(Instant::now());
             }
             let settings = shared.settings.lock().unwrap().clone();
-            let mut snap = m.sample();
-            let temps: HashMap<String, f32> = snap
-                .temps
+            let temperatures = m.sample_temperatures();
+            let temps: HashMap<String, f32> = temperatures
                 .iter()
                 .filter_map(|t| t.value.map(|v| (t.key.clone(), v)))
                 .collect();
 
-            match m.apply(&settings, &temps) {
+            let (error, error_hint) = match m.apply(&settings, &temps) {
                 Ok(actions) => {
                     for a in actions {
                         config::log(&a);
                     }
+                    (None, None)
                 }
                 Err(e) => {
                     config::log(&format!("apply failed: {e}"));
-                    snap.error = Some(e.to_string());
                     let hint = e.hint();
-                    if !hint.is_empty() {
-                        snap.error_hint = Some(hint.to_string());
-                    }
                     // Do not abandon a potentially forced fan without first
                     // trying to return it to firmware control.
-                    match m.restore_auto() {
-                        Ok(()) => {}
+                    let error = match m.restore_auto() {
+                        Ok(()) => e.to_string(),
                         Err(restore_error) => {
                             needs_restore = true;
-                            config::log(&format!("restore after apply failure failed: {restore_error}"));
-                            snap.error = Some(format!("{e}; restore automatic failed: {restore_error}"));
+                            config::log(&format!(
+                                "restore after apply failure failed: {restore_error}"
+                            ));
+                            format!("{e}; restore automatic failed: {restore_error}")
                         }
-                    }
+                    };
+                    (Some(error), (!hint.is_empty()).then(|| hint.to_string()))
                 }
-            }
+            };
+            let mut snap = m.sample_fans(temperatures);
+            snap.error = error;
+            snap.error_hint = error_hint;
 
             *shared.snapshot.lock().unwrap() = snap;
         }
@@ -158,7 +161,9 @@ fn run(shared: Arc<Shared>, events: Receiver<Event>) {
     if let Some(m) = machine.as_mut() {
         match m.restore_auto() {
             Ok(()) => config::log("automatic fan control restored on exit"),
-            Err(e) => config::log(&format!("failed to restore automatic fan control on exit: {e}")),
+            Err(e) => config::log(&format!(
+                "failed to restore automatic fan control on exit: {e}"
+            )),
         }
     } else if needs_restore {
         config::log("failed to restore automatic fan control on exit: SMC unavailable");

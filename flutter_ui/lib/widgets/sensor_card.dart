@@ -7,31 +7,31 @@ import '../theme.dart';
 import 'glass_card.dart';
 
 String sensorHint(String key) => switch (key) {
-      'TA0P' => 'Air entering the bottom/rear intake',
-      'TC0P' => 'Board thermistor near the CPU heatsink',
-      'TC0c' => 'Inside CPU core 1',
-      'TC1c' => 'Inside CPU core 2',
-      'TC2c' => 'Inside CPU core 3',
-      'TC3c' => 'Inside CPU core 4',
-      'TCXc' => 'Overall CPU package temperature',
-      'TCGc' => 'Integrated Intel graphics',
-      'TCSc' => 'CPU uncore: memory controller and I/O',
-      'TG0P' => 'Board thermistor near the GPU heatsink',
-      'TG0d' => 'NVIDIA GPU core (matches nvidia-smi)',
-      'TG0D' => 'Extra GPU board sensor',
-      'TG0E' => 'Extra GPU board sensor',
-      'TG0F' => 'Extra GPU board sensor',
-      'TM0P' => 'RAM slot 1',
-      'TM1P' => 'RAM slot 2',
-      'TM2P' => 'RAM slot 3',
-      'TM3P' => 'RAM slot 4',
-      'Tp2H' => 'Power supply',
-      'TH1A' => 'Drive bay sensor 1',
-      'TH1B' => 'Drive bay sensor 2',
-      'TL0P' => 'LCD panel',
-      'Tb0P' => 'Thunderbolt controller',
-      _ => 'SMC temperature sensor $key',
-    };
+  'TA0P' => 'Air entering the bottom/rear intake',
+  'TC0P' => 'Board thermistor near the CPU heatsink',
+  'TC0c' => 'Inside CPU core 1',
+  'TC1c' => 'Inside CPU core 2',
+  'TC2c' => 'Inside CPU core 3',
+  'TC3c' => 'Inside CPU core 4',
+  'TCXc' => 'Overall CPU package temperature',
+  'TCGc' => 'Integrated Intel graphics',
+  'TCSc' => 'CPU uncore: memory controller and I/O',
+  'TG0P' => 'Board thermistor near the GPU heatsink',
+  'TG0d' => 'NVIDIA GPU core (matches nvidia-smi)',
+  'TG0D' => 'Extra GPU board sensor',
+  'TG0E' => 'Extra GPU board sensor',
+  'TG0F' => 'Extra GPU board sensor',
+  'TM0P' => 'RAM slot 1',
+  'TM1P' => 'RAM slot 2',
+  'TM2P' => 'RAM slot 3',
+  'TM3P' => 'RAM slot 4',
+  'Tp2H' => 'Power supply',
+  'TH1A' => 'Drive bay sensor 1',
+  'TH1B' => 'Drive bay sensor 2',
+  'TL0P' => 'LCD panel',
+  'Tb0P' => 'Thunderbolt controller',
+  _ => 'SMC temperature sensor $key',
+};
 
 class SensorCard extends StatelessWidget {
   const SensorCard({
@@ -60,13 +60,18 @@ class SensorCard extends StatelessWidget {
     final content = GlassCard(
       hoverable: onTap != null,
       highlight: selected,
-      padding: EdgeInsets.fromLTRB(hero ? 20 : 16, hero ? 18 : 16, hero ? 20 : 16, hero ? 16 : 14),
-      radius: hero ? 22 : 18,
+      padding: EdgeInsets.fromLTRB(
+        hero ? 18 : 14,
+        hero ? 16 : 13,
+        hero ? 18 : 14,
+        hero ? 14 : 12,
+      ),
+      radius: hero ? 20 : 16,
       gradient: LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
         colors: [
-          Color.lerp(AppColors.card2, color, hero ? 0.26 : 0.13)!,
+          Color.lerp(AppColors.card2, color, hero ? 0.22 : 0.10)!,
           AppColors.card,
         ],
       ),
@@ -77,14 +82,18 @@ class SensorCard extends StatelessWidget {
           Row(
             children: [
               Container(
-                width: hero ? 42 : 34,
-                height: hero ? 42 : 34,
+                width: hero ? 36 : 30,
+                height: hero ? 36 : 30,
                 decoration: BoxDecoration(
                   color: color.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(hero ? 13 : 10),
-                  border: Border.all(color: color.withValues(alpha: 0.24)),
+                  borderRadius: BorderRadius.circular(hero ? 11 : 9),
+                  border: Border.all(color: color.withValues(alpha: 0.22)),
                 ),
-                child: Icon(_iconFor(reading.key), size: hero ? 21 : 17, color: color),
+                child: Icon(
+                  _iconFor(reading.key),
+                  size: hero ? 18 : 15,
+                  color: color,
+                ),
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -99,16 +108,19 @@ class SensorCard extends StatelessWidget {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              fontSize: hero ? 14.5 : 12.5,
+                              fontSize: hero ? 13.5 : 12,
                               fontWeight: FontWeight.w700,
                               color: AppColors.text,
                             ),
                           ),
                         ),
                         if (badge != null) ...[
-                          const SizedBox(width: 8),
+                          const SizedBox(width: 6),
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 5,
+                              vertical: 2,
+                            ),
                             decoration: BoxDecoration(
                               color: color.withValues(alpha: 0.14),
                               borderRadius: BorderRadius.circular(5),
@@ -116,52 +128,72 @@ class SensorCard extends StatelessWidget {
                             child: Text(
                               badge!,
                               style: TextStyle(
-                                fontSize: 8, letterSpacing: 1, fontWeight: FontWeight.w800, color: color,
+                                fontSize: 7.5,
+                                letterSpacing: 0.8,
+                                fontWeight: FontWeight.w800,
+                                color: color,
                               ),
                             ),
                           ),
                         ],
                       ],
                     ),
-                    const SizedBox(height: 3),
                     Text(
                       reading.key,
-                      style: monoStyle(size: 10, color: AppColors.muted),
+                      style: monoStyle(size: 9.5, color: AppColors.muted),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(width: 8),
-              RichText(
-                text: TextSpan(
-                  children: [
-                    TextSpan(
-                      text: value == null ? '—' : value.toStringAsFixed(1),
-                      style: TextStyle(
-                        fontSize: hero ? 32 : 22,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: hero ? -0.8 : -0.3,
-                        color: value == null ? AppColors.muted : color,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerRight,
+                  child: RichText(
+                    text: TextSpan(
+                      children: [
+                        TextSpan(
+                          text: value == null ? '—' : value.toStringAsFixed(1),
+                          style: TextStyle(
+                            fontSize: hero ? 28 : 20,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: hero ? -0.6 : -0.2,
+                            color: value == null ? AppColors.muted : color,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                        const TextSpan(
+                          text: ' °C',
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            color: AppColors.muted,
+                          ),
+                        ),
+                      ],
                     ),
-                    const TextSpan(
-                      text: ' °C',
-                      style: TextStyle(fontSize: 11, color: AppColors.muted),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ],
           ),
-          SizedBox(height: hero ? 12 : 10),
-          SizedBox(
-            height: hero ? 54 : 34,
-            width: double.infinity,
-            child: CustomPaint(
-              painter: _SparkPainter(history: history, color: color),
-            ),
+          SizedBox(height: hero ? 10 : 8),
+          _SparkGraph(
+            history: history,
+            color: color,
+            height: hero ? 64 : 38,
+            showRange: hero,
           ),
+          if (selected) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Driving fan curve',
+              style: TextStyle(
+                fontSize: 9.5,
+                color: color.withValues(alpha: 0.9),
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -170,12 +202,13 @@ class SensorCard extends StatelessWidget {
     return Semantics(
       button: true,
       selected: selected,
-      label: '${reading.label}, ${value == null ? 'no reading' : '${value.toStringAsFixed(1)} degrees Celsius'}',
+      label:
+          '${reading.label}, ${value == null ? 'no reading' : '${value.toStringAsFixed(1)} degrees Celsius'}',
       hint: 'Follow this sensor',
       child: Material(
         color: Colors.transparent,
         child: InkWell(
-          borderRadius: BorderRadius.circular(hero ? 22 : 18),
+          borderRadius: BorderRadius.circular(hero ? 20 : 16),
           onTap: onTap,
           child: content,
         ),
@@ -200,6 +233,100 @@ class SensorCard extends StatelessWidget {
   }
 }
 
+class _SparkGraph extends StatelessWidget {
+  const _SparkGraph({
+    required this.history,
+    required this.color,
+    required this.height,
+    this.showRange = false,
+  });
+
+  final List<double> history;
+  final Color color;
+  final double height;
+  final bool showRange;
+
+  @override
+  Widget build(BuildContext context) {
+    if (history.isEmpty) {
+      return SizedBox(
+        height: height,
+        child: const Align(
+          alignment: Alignment.bottomLeft,
+          child: Text(
+            'Waiting for samples…',
+            style: TextStyle(fontSize: 9.5, color: AppColors.muted),
+          ),
+        ),
+      );
+    }
+    var lo = history.reduce(math.min);
+    var hi = history.reduce(math.max);
+    final range = hi - lo;
+    if (showRange) {
+      return SizedBox(
+        height: height,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              width: 28,
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    '${hi.toStringAsFixed(0)}°',
+                    style: const TextStyle(fontSize: 8, color: AppColors.muted),
+                  ),
+                  Text(
+                    '${lo.toStringAsFixed(0)}°',
+                    style: const TextStyle(fontSize: 8, color: AppColors.muted),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 4),
+            Expanded(
+              child: CustomPaint(
+                painter: _SparkPainter(history: history, color: color),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    return SizedBox(
+      height: height,
+      width: double.infinity,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          CustomPaint(
+            painter: _SparkPainter(history: history, color: color),
+          ),
+          if (range >= 0.5)
+            Positioned(
+              right: 0,
+              bottom: 0,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                decoration: BoxDecoration(
+                  color: AppColors.card.withValues(alpha: 0.8),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Text(
+                  '±${(range / 2).toStringAsFixed(1)}°',
+                  style: const TextStyle(fontSize: 7.5, color: AppColors.muted),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class _SparkPainter extends CustomPainter {
   _SparkPainter({required this.history, required this.color});
 
@@ -215,39 +342,47 @@ class _SparkPainter extends CustomPainter {
       lo -= 0.5;
       hi += 0.5;
     }
-    const pad = 4.0;
-    final h = math.max(1.0, size.height - pad * 2);
-    final w = math.max(1.0, size.width - pad * 2);
+    const padX = 2.0;
+    const padY = 3.0;
+    final h = math.max(1.0, size.height - padY * 2);
+    final w = math.max(1.0, size.width - padX * 2);
 
-    double yFor(double v) => pad + (1 - ((v - lo) / (hi - lo))) * h;
-    double xFor(int i) => history.length == 1
-        ? pad + w
-        : pad + i / (history.length - 1) * w;
+    double yFor(double v) => padY + (1 - ((v - lo) / (hi - lo))) * h;
+    double xFor(int i) =>
+        history.length == 1 ? padX + w : padX + i / (history.length - 1) * w;
 
     final guide = Paint()
-      ..color = Colors.white.withValues(alpha: 0.055)
+      ..color = Colors.white.withValues(alpha: 0.05)
       ..strokeWidth = 1;
     for (var i = 0; i < 3; i++) {
-      final y = pad + h * i / 2;
-      canvas.drawLine(Offset(pad, y), Offset(pad + w, y), guide);
+      final y = padY + h * i / 2;
+      canvas.drawLine(Offset(padX, y), Offset(padX + w, y), guide);
     }
 
     final points = [
-      for (var i = 0; i < history.length; i++) Offset(xFor(i), yFor(history[i])),
+      for (var i = 0; i < history.length; i++)
+        Offset(xFor(i), yFor(history[i])),
     ];
     final path = Path()..moveTo(points.first.dx, points.first.dy);
-    // Midpoint quadratic segments soften the trace without overshooting samples.
     for (var i = 1; i < points.length; i++) {
       final previous = points[i - 1];
       final current = points[i];
-      final midpoint = Offset((previous.dx + current.dx) / 2, (previous.dy + current.dy) / 2);
-      path.quadraticBezierTo(previous.dx, previous.dy, midpoint.dx, midpoint.dy);
+      final midpoint = Offset(
+        (previous.dx + current.dx) / 2,
+        (previous.dy + current.dy) / 2,
+      );
+      path.quadraticBezierTo(
+        previous.dx,
+        previous.dy,
+        midpoint.dx,
+        midpoint.dy,
+      );
     }
     if (points.length > 1) path.lineTo(points.last.dx, points.last.dy);
 
     final fill = Path.from(path)
-      ..lineTo(points.last.dx, pad + h)
-      ..lineTo(points.first.dx, pad + h)
+      ..lineTo(points.last.dx, padY + h)
+      ..lineTo(points.first.dx, padY + h)
       ..close();
 
     canvas.drawPath(
@@ -256,36 +391,35 @@ class _SparkPainter extends CustomPainter {
         ..shader = LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [color.withValues(alpha: 0.20), color.withValues(alpha: 0.0)],
-        ).createShader(Rect.fromLTWH(0, 0, w, size.height)),
+          colors: [color.withValues(alpha: 0.22), color.withValues(alpha: 0.0)],
+        ).createShader(Rect.fromLTWH(0, 0, size.width, size.height)),
     );
 
     canvas.drawPath(
       path,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 4
+        ..strokeWidth = 3.5
         ..strokeJoin = StrokeJoin.round
         ..strokeCap = StrokeCap.round
-        ..color = color.withValues(alpha: 0.12),
+        ..color = color.withValues(alpha: 0.10),
     );
     canvas.drawPath(
       path,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.7
+        ..strokeWidth = 1.8
         ..strokeJoin = StrokeJoin.round
         ..strokeCap = StrokeCap.round
-        ..color = color.withValues(alpha: 0.92),
+        ..color = color.withValues(alpha: 0.95),
     );
 
     final last = points.last;
-    canvas.drawCircle(last, 3.5, Paint()..color = color.withValues(alpha: 0.24));
-    canvas.drawCircle(last, 1.8, Paint()..color = color);
+    canvas.drawCircle(last, 4, Paint()..color = color.withValues(alpha: 0.18));
+    canvas.drawCircle(last, 2.2, Paint()..color = Colors.white);
+    canvas.drawCircle(last, 1.4, Paint()..color = color);
   }
 
   @override
-  // The controller mutates the history list in place, so comparing the list
-  // objects would never report a change and the sparkline would stay blank.
   bool shouldRepaint(covariant _SparkPainter old) => true;
 }

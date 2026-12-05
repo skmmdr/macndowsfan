@@ -12,6 +12,8 @@ abstract final class AppColors {
   static const accent2 = Color(0xFF84C7BB);
   static const green = Color(0xFFA6DE9C);
   static const amber = Color(0xFFF0C77A);
+  static const orange = Color(0xFFF2A65A);
+  static const cyan = Color(0xFF8FD3E8);
   static const red = Color(0xFFFF9A8D);
 
   static const heroGradient = LinearGradient(
@@ -141,11 +143,10 @@ TextStyle monoStyle({
   double size = 12,
   Color color = AppColors.muted,
   FontWeight weight = FontWeight.w500,
-}) =>
-    TextStyle(
-      fontFamily: 'Consolas',
-      fontSize: size,
-      color: color,
-      fontWeight: weight,
-      letterSpacing: 0.2,
-    );
+}) => TextStyle(
+  fontFamily: 'Consolas',
+  fontSize: size,
+  color: color,
+  fontWeight: weight,
+  letterSpacing: 0.2,
+);

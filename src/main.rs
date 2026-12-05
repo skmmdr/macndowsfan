@@ -103,7 +103,7 @@ fn selftest_main() {
             let snap0 = m.sample();
             for f in &snap0.fans {
                 out.push_str(&format!(
-                    "start: {} actual={:.0} target={:?} min={:.0} max={:.0} forced={}\n",
+                    "start: {} actual={:.0} target={:?} min={:.0} max={:.0} forced={:?}\n",
                     f.name, f.actual, f.target, f.min_rpm, f.max_rpm, f.forced
                 ));
             }
@@ -129,7 +129,7 @@ fn selftest_main() {
                 let s = m.sample();
                 for f in &s.fans {
                     out.push_str(&format!(
-                        "forced t+{}s: actual={:.0} target={:?} forced={}\n",
+                        "forced t+{}s: actual={:.0} target={:?} forced={:?}\n",
                         i + 1,
                         f.actual,
                         f.target,
@@ -147,7 +147,7 @@ fn selftest_main() {
                 let s = m.sample();
                 for f in &s.fans {
                     out.push_str(&format!(
-                        "auto t+{}s: actual={:.0} target={:?} forced={}\n",
+                        "auto t+{}s: actual={:.0} target={:?} forced={:?}\n",
                         i + 1,
                         f.actual,
                         f.target,
@@ -189,7 +189,9 @@ fn probe_main() {
             for name in [
                 "FNum", "F0ID", "F0Ac", "F0Mn", "F0Mx", "F0Tg", "F0Md", "FS! ",
             ] {
-                let Some(k) = key_from_str(name) else { continue };
+                let Some(k) = key_from_str(name) else {
+                    continue;
+                };
                 match smc.read_auto(&k) {
                     Ok((info, data)) => {
                         let value = decode_value(&info, &data);
@@ -217,7 +219,7 @@ fn probe_main() {
                     out.push_str("\nFans:\n");
                     for f in &snap.fans {
                         out.push_str(&format!(
-                            "  #{} {} actual={:.0} target={:?} min={:.0} max={:.0} forced={} controllable={} type={} modekey={}\n",
+                            "  #{} {} actual={:.0} target={:?} min={:.0} max={:.0} forced={:?} controllable={} type={} modekey={}\n",
                             f.index + 1,
                             f.name,
                             f.actual,
@@ -232,10 +234,7 @@ fn probe_main() {
                     }
                     out.push_str("\nTemperatures:\n");
                     for t in &snap.temps {
-                        out.push_str(&format!(
-                            "  {} {:<20} {:?}\n",
-                            t.key, t.label, t.value
-                        ));
+                        out.push_str(&format!("  {} {:<20} {:?}\n", t.key, t.label, t.value));
                     }
                     // Leave the machine in the safe state after a diagnostic run.
                     match m.restore_auto() {

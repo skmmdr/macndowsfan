@@ -59,7 +59,11 @@ extern "system" {
         dwDesiredAccess: u32,
     ) -> HANDLE;
     fn OpenServiceW(hSCManager: HANDLE, lpServiceName: *const u16, dwDesiredAccess: u32) -> HANDLE;
-    fn StartServiceW(hService: HANDLE, dwNumServiceArgs: u32, lpServiceArgVectors: *const *const u16) -> i32;
+    fn StartServiceW(
+        hService: HANDLE,
+        dwNumServiceArgs: u32,
+        lpServiceArgVectors: *const *const u16,
+    ) -> i32;
     fn CloseServiceHandle(hSCObject: HANDLE) -> i32;
 }
 
@@ -77,7 +81,10 @@ extern "system" {
 }
 
 pub fn wide(s: &str) -> Vec<u16> {
-    OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
+    OsStr::new(s)
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect()
 }
 
 pub fn last_error() -> u32 {
@@ -97,8 +104,16 @@ pub fn relaunch_elevated() -> bool {
     };
     let op = wide("runas");
     let file = wide(&exe.to_string_lossy());
-    let args = std::env::args().skip(1).collect::<Vec<_>>().join(" ");
-    let params = if args.is_empty() { None } else { Some(wide(&args)) };
+    let args = std::env::args()
+        .skip(1)
+        .map(|arg| quote_windows_arg(&arg))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let params = if args.is_empty() {
+        None
+    } else {
+        Some(wide(&args))
+    };
     let r = unsafe {
         ShellExecuteW(
             0,
@@ -110,6 +125,43 @@ pub fn relaunch_elevated() -> bool {
         )
     };
     r as usize > 32
+}
+
+fn quote_windows_arg(arg: &str) -> String {
+    if !arg.is_empty() && !arg.chars().any(|c| c.is_whitespace() || c == '"') {
+        return arg.to_string();
+    }
+    let mut quoted = String::from("\"");
+    let mut backslashes = 0;
+    for ch in arg.chars() {
+        if ch == '\\' {
+            backslashes += 1;
+        } else if ch == '"' {
+            quoted.push_str(&"\\".repeat(backslashes * 2 + 1));
+            quoted.push(ch);
+            backslashes = 0;
+        } else {
+            quoted.push_str(&"\\".repeat(backslashes));
+            quoted.push(ch);
+            backslashes = 0;
+        }
+    }
+    quoted.push_str(&"\\".repeat(backslashes * 2));
+    quoted.push('"');
+    quoted
+}
+
+#[cfg(test)]
+mod tests {
+    use super::quote_windows_arg;
+
+    #[test]
+    fn preserves_quoted_windows_arguments() {
+        assert_eq!(quote_windows_arg("--probe"), "--probe");
+        assert_eq!(quote_windows_arg(""), "\"\"");
+        assert_eq!(quote_windows_arg(r#"a"b"#), r#""a\"b""#);
+        assert_eq!(quote_windows_arg(r"C:\with space\"), r#""C:\with space\\""#);
+    }
 }
 
 pub fn open_device(path: &str) -> Result<HANDLE, u32> {
@@ -172,13 +224,7 @@ pub fn ensure_service_running(name: &str) -> Result<(), u32> {
         return Err(last_error());
     }
     let svc_name = wide(name);
-    let svc = unsafe {
-        OpenServiceW(
-            scm,
-            svc_name.as_ptr(),
-            SERVICE_START | SERVICE_QUERY_STATUS,
-        )
-    };
+    let svc = unsafe { OpenServiceW(scm, svc_name.as_ptr(), SERVICE_START | SERVICE_QUERY_STATUS) };
     if svc == 0 {
         let e = last_error();
         unsafe {

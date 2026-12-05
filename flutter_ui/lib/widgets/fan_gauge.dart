@@ -28,8 +28,8 @@ class FanGauge extends StatelessWidget {
     final color = fraction > 0.92
         ? AppColors.amber
         : fraction > 0.75
-            ? Color.lerp(accent, AppColors.amber, 0.45)!
-            : accent;
+        ? Color.lerp(accent, AppColors.amber, 0.45)!
+        : accent;
 
     return SizedBox(
       width: size,
@@ -78,8 +78,10 @@ class FanGauge extends StatelessWidget {
               ),
               const SizedBox(height: 12),
               Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
                 decoration: BoxDecoration(
                   color: Colors.white.withValues(alpha: 0.04),
                   borderRadius: BorderRadius.circular(999),
@@ -102,6 +104,7 @@ class FanGauge extends StatelessWidget {
       ),
     );
   }
+
   double _fraction(double value) {
     final span = maxRpm - minRpm;
     if (!value.isFinite || !span.isFinite || span <= 0) return 0;
@@ -155,8 +158,10 @@ class _GaugePainter extends CustomPainter {
       tickPaint.color = active
           ? accent.withValues(alpha: 0.85)
           : Colors.white.withValues(alpha: 0.10);
-      final inner = center + Offset(math.cos(angle), math.sin(angle)) * (radius - 28);
-      final outer = center + Offset(math.cos(angle), math.sin(angle)) * (radius - 16);
+      final inner =
+          center + Offset(math.cos(angle), math.sin(angle)) * (radius - 28);
+      final outer =
+          center + Offset(math.cos(angle), math.sin(angle)) * (radius - 16);
       canvas.drawLine(inner, outer, tickPaint);
     }
 
@@ -186,11 +191,7 @@ class _GaugePainter extends CustomPainter {
       final angle = _start + _sweep * fraction;
       final dot = center + Offset(math.cos(angle), math.sin(angle)) * radius;
       canvas.drawCircle(dot, 5.5, Paint()..color = Colors.white);
-      canvas.drawCircle(
-        dot,
-        3.2,
-        Paint()..color = accent,
-      );
+      canvas.drawCircle(dot, 3.2, Paint()..color = accent);
     }
   }
 
@@ -207,4 +208,3 @@ class _GaugePainter extends CustomPainter {
       old.maxRpm != maxRpm ||
       old.accent != accent;
 }
-

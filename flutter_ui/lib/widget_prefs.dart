@@ -8,12 +8,7 @@ import 'dart:io';
 ///
 /// All IO is best-effort: a missing or corrupt file just means defaults.
 class WidgetPrefs {
-  WidgetPrefs({
-    this.sizeIndex = 0,
-    this.sensorKey,
-    this.x,
-    this.y,
-  });
+  WidgetPrefs({this.sizeIndex = 0, this.sensorKey, this.x, this.y});
 
   final int sizeIndex;
   final String? sensorKey;
