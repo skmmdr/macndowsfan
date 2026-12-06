@@ -68,13 +68,13 @@ if ($LASTEXITCODE -ne 0) {
     throw "makensis failed with exit code $LASTEXITCODE"
 }
 
-$outputExe = Join-Path $root "installer\output\macndowsfan-setup-0.3.5.exe"
+$outputExe = Join-Path $root "installer\output\macndowsfan-setup-0.3.6.exe"
 if (Test-Path $outputExe) {
     $sizeMb = [Math]::Round(((Get-Item $outputExe).Length / 1MB), 2)
     Write-Host "==> Successfully created $outputExe ($sizeMb MB)" -ForegroundColor Green
 
     if (-not $NoCopyDist) {
         Copy-Item $outputExe $distDir -Force
-        Write-Host "==> Copied to $distDir\macndowsfan-setup-0.3.5.exe" -ForegroundColor Green
+        Write-Host "==> Copied to $distDir\macndowsfan-setup-0.3.6.exe" -ForegroundColor Green
     }
 }

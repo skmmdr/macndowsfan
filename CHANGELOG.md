@@ -4,6 +4,38 @@ All notable changes to macndowsfan are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 semantic versioning.
 
+## [0.3.6] - 2026-12-06
+
+### Added
+
+- **Session statistics** panel and dialog: peak temperature with its sensor,
+  average fan RPM, average CPU load and memory use, session uptime, retained
+  samples, and per-sensor/per-fan/per-metric min, average, max, span and trend.
+- **Full-history viewer** with 1 m / 5 m / 15 m / 1 h / All range selection, a
+  hover crosshair with value readout, a time axis, min/avg/max/σ, range, peak
+  age and per-minute trend, plus CSV export to
+  `%APPDATA%\MacndowsFan\exports\`.
+- Fan RPM history can be opened from the RPM trend and now overlays the
+  commanded target as a dashed line.
+- Temperature cards show min/avg/max and a trend indicator, and system metric
+  cards show min/avg/max for their recent window.
+- Header and right-click menu entries open session statistics; history can be
+  cleared from the statistics dialog.
+
+### Changed
+
+- Graph history now retains **3600 samples per series (about one hour at the
+  1 s cadence)** and persists across restarts; the sample interval is measured
+  so range labels stay accurate.
+- The full-history dialog replaces the old simple chart dialog for every
+  temperature, fan, and system graph.
+- Polished dialogs, popup menus, snackbars, tabs, scrollbars, card hover
+  shadows, and pointer feedback across the dashboard.
+
+### Fixed
+
+- Exported history CSV uses Windows `CRLF` line endings.
+
 ## [0.3.5] - 2026-12-04
 
 ### Added

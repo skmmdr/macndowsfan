@@ -32,7 +32,7 @@ ${UnStrStr}
 
 !define APPNAME "macndowsfan"
 !define APPEXE "macndowsfan.exe"
-!define APPVERSION "0.3.5"
+!define APPVERSION "0.3.6"
 !define PUBLISHER "macndowsfan"
 !define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\macndowsfan"
 !define ROOT "${__FILEDIR__}\.."

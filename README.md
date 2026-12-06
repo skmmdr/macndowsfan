@@ -8,16 +8,18 @@ The app is a Rust reimplementation of Macs Fan Control, with two frontends
 sharing the same Rust SMC core:
 
 * **Flutter UI** — bento dashboard with a live RPM gauge, temperature tiles
-  with sparklines, constant/sensor fan curves, click-to-follow sensors, a
-  system monitor (CPU load, CPU clock, memory) with its own graphs, right-click
-  any graph for the full history, and a dark native window.
+  with sparklines and per-sensor min/avg/max, constant/sensor fan curves,
+  click-to-follow sensors, a system monitor (CPU load, CPU clock, memory), a
+  session statistics overview, and an interactive full-history viewer with
+  range selection, hover readout, trends, and CSV export, in a dark native
+  window.
 * **egui app** — lightweight fallback, plus `--probe` / `--selftest` CLI
   diagnostics.
 
 ## Install (recommended)
 
 ```powershell
-.\dist\macndowsfan-setup-0.3.5.exe
+.\dist\macndowsfan-setup-0.3.6.exe
 ```
 
 Installs to `C:\Program Files\macndowsfan` and:
@@ -51,7 +53,9 @@ The installer is fully self-contained:
 
 Settings: `%APPDATA%\MacndowsFan\settings.json`, log:
 `%APPDATA%\MacndowsFan\macndowsfan.log`, tray diagnostics:
-`%APPDATA%\MacndowsFan\tray.log`.
+`%APPDATA%\MacndowsFan\tray.log`, persisted graph history:
+`%APPDATA%\MacndowsFan\activity.json`, exported history CSVs:
+`%APPDATA%\MacndowsFan\exports\`.
 
 Fan modes: Automatic, Constant speed (clamped to the fan's safe min/max) and
 Sensor-based (start/full-speed temperatures with a live fan curve). Sensor
@@ -158,7 +162,7 @@ Automated build script (locates NSIS and packages all prerequisites):
 powershell -ExecutionPolicy Bypass -File .\scripts\build_installer.ps1
 ```
 
-The script verifies prerequisites in `installer\redist\`, ensures the VC++ runtime DLLs and `applesmc.sys` are present in `dist\`, invokes NSIS 3.11, and writes the output setup binary to `installer\output\macndowsfan-setup-0.3.5.exe` and `dist\macndowsfan-setup-0.3.5.exe`.
+The script verifies prerequisites in `installer\redist\`, ensures the VC++ runtime DLLs and `applesmc.sys` are present in `dist\`, invokes NSIS 3.11, and writes the output setup binary to `installer\output\macndowsfan-setup-0.3.6.exe` and `dist\macndowsfan-setup-0.3.6.exe`.
 
 ### Icon
 
