@@ -45,6 +45,15 @@ class _GlassCardState extends State<GlassCard> {
         gradient: widget.gradient ?? AppColors.tileGradient,
         borderRadius: BorderRadius.circular(widget.radius),
         border: Border.all(color: borderColor),
+        boxShadow: widget.highlight
+            ? [
+                BoxShadow(
+                  color: AppColors.accent.withValues(alpha: 0.08),
+                  blurRadius: 18,
+                  spreadRadius: 1,
+                ),
+              ]
+            : null,
       ),
       child: widget.child,
     );
@@ -52,7 +61,7 @@ class _GlassCardState extends State<GlassCard> {
     if (!widget.hoverable) return content;
 
     return MouseRegion(
-      cursor: SystemMouseCursors.basic,
+      cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
       child: content,

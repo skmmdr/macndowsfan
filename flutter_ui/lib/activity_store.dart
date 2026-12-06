@@ -1,11 +1,13 @@
 import 'dart:convert';
 import 'dart:io';
 
-/// Persisted graph history so sparklines and the RPM trend survive restarts.
+/// Persisted graph history so sparklines, statistics and full-history views
+/// survive restarts.
 ///
 /// UI-only state that lives beside the other app files in
 /// `%APPDATA%\MacndowsFan\activity.json`. All IO is best-effort: a missing or
-/// corrupt file simply means an empty history.
+/// corrupt file simply means an empty history. Files written by older versions
+/// with fewer samples load unchanged.
 class ActivityStore {
   ActivityStore({
     required this.history,
@@ -16,6 +18,15 @@ class ActivityStore {
     required this.memHistory,
   });
 
+  /// Retained samples per series. At the normal 1 s cadence this is one hour.
+  static const int maxSamples = 3600;
+
+  /// Overrides the directory that holds `activity.json`.
+  ///
+  /// The app leaves this null and uses `%APPDATA%\MacndowsFan`. Tests point it
+  /// at a temporary directory so they never touch real user history.
+  static String? storageDirectoryOverride;
+
   final Map<String, List<double>> history;
   final Map<int, List<double>> fanRpmHistory;
   final Map<int, List<double>> fanTargetHistory;
@@ -24,6 +35,10 @@ class ActivityStore {
   final List<double> memHistory;
 
   static File? _file() {
+    final override = storageDirectoryOverride;
+    if (override != null && override.isNotEmpty) {
+      return File('$override\\activity.json');
+    }
     final appData = Platform.environment['APPDATA'];
     if (appData == null || appData.isEmpty) return null;
     return File('$appData\\MacndowsFan\\activity.json');
@@ -41,6 +56,9 @@ class ActivityStore {
         final out = <double>[];
         for (final e in value) {
           if (e is num && e.isFinite) out.add(e.toDouble());
+        }
+        if (out.length > maxSamples) {
+          out.removeRange(0, out.length - maxSamples);
         }
         return out;
       }

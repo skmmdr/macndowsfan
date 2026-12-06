@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:ffi';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
@@ -12,6 +13,7 @@ class MonitorController extends ChangeNotifier {
 
   final CoreApi api;
   final Pointer<Void> handle;
+  final DateTime startedAt = DateTime.now();
 
   Snapshot snapshot = Snapshot.empty;
   Settings settings = Settings.empty();
@@ -33,11 +35,62 @@ class MonitorController extends ChangeNotifier {
   int _ticks = 0;
   bool _exiting = false;
   bool _historyDirty = false;
+  DateTime? _lastTickAt;
+  double _sampleSeconds = 1;
 
-  /// Retained samples per series. Sparklines show the last [sparkWindow]; the
-  /// full-history view shows the whole buffer.
-  static const int _historyCap = 600;
+  /// Retained samples per series (about one hour at the 1 s sample interval).
+  /// Sparklines show the last [sparkWindow]; full-history views show the whole
+  /// buffer with selectable time ranges.
+  static const int historyCap = ActivityStore.maxSamples;
   static const int sparkWindow = 72;
+
+  Duration get uptime => DateTime.now().difference(startedAt);
+
+  /// Measured sample cadence, smoothed so the UI can label ranges honestly.
+  double get sampleSeconds => _sampleSeconds;
+
+  int get retainedSamples {
+    var samples = math.max(cpuLoadHistory.length, cpuMhzHistory.length);
+    samples = math.max(samples, memHistory.length);
+    for (final values in history.values) {
+      samples = math.max(samples, values.length);
+    }
+    for (final values in fanRpmHistory.values) {
+      samples = math.max(samples, values.length);
+    }
+    for (final values in fanTargetHistory.values) {
+      samples = math.max(samples, values.length);
+    }
+    return samples;
+  }
+
+  double get retainedSeconds => retainedSamples * _sampleSeconds;
+
+  /// Hottest temperature ever retained for a sensor that is still present.
+  ///
+  /// Current readings are included so the value is meaningful during the first
+  /// seconds before history has accumulated.
+  TempReading? get peakTemperature {
+    TempReading? best;
+    for (final reading in snapshot.temps) {
+      var peak = reading.value;
+      final values = history[reading.key];
+      if (values != null) {
+        for (final value in values) {
+          if (value.isFinite && (peak == null || value > peak)) peak = value;
+        }
+      }
+      if (peak == null || !peak.isFinite) continue;
+      if (best == null || peak > best.value!) {
+        best = TempReading(
+          key: reading.key,
+          label: reading.label,
+          value: peak,
+        );
+      }
+    }
+    return best;
+  }
 
   void start() {
     final raw = api.getSettings(handle);
@@ -78,6 +131,15 @@ class MonitorController extends ChangeNotifier {
   void _tick() {
     try {
       _ticks++;
+      final now = DateTime.now();
+      final previous = _lastTickAt;
+      if (previous != null) {
+        final delta = now.difference(previous).inMilliseconds / 1000;
+        if (delta >= 0.2 && delta <= 10) {
+          _sampleSeconds = _sampleSeconds * 0.9 + delta * 0.1;
+        }
+      }
+      _lastTickAt = now;
       // Retry the SMC every 5 s while it is unavailable, so the app recovers by
       // itself once the AppleSMC driver is installed or Macs Fan Control quits.
       if (!snapshot.ok && _ticks % 5 == 0) {
@@ -90,7 +152,9 @@ class MonitorController extends ChangeNotifier {
       _ensureSettings();
       _recordHistory();
       _recordSysMetrics();
-      if (_historyDirty && _ticks % 10 == 0) _saveHistory();
+      // One hour of history is about 1 MB of JSON; writing it every 30 s keeps
+      // disk churn low while still surviving a crash or logoff.
+      if (_historyDirty && _ticks % 30 == 0) _saveHistory();
     } catch (error, stack) {
       snapshot = snapshot.copyWith(
         ok: false,
@@ -107,21 +171,21 @@ class MonitorController extends ChangeNotifier {
       if (v == null || !v.isFinite) continue;
       final list = history.putIfAbsent(t.key, () => <double>[]);
       list.add(v);
-      if (list.length > _historyCap) list.removeAt(0);
+      if (list.length > historyCap) list.removeAt(0);
       _historyDirty = true;
     }
     for (final f in snapshot.fans) {
       final rpm = fanRpmHistory.putIfAbsent(f.index, () => <double>[]);
       if (f.actual.isFinite) {
         rpm.add(f.actual);
-        if (rpm.length > _historyCap) rpm.removeAt(0);
+        if (rpm.length > historyCap) rpm.removeAt(0);
         _historyDirty = true;
       }
       final target = fanTargetHistory.putIfAbsent(f.index, () => <double>[]);
       final t = f.target;
       if (t != null && t.isFinite) {
         target.add(t);
-        if (target.length > _historyCap) target.removeAt(0);
+        if (target.length > historyCap) target.removeAt(0);
         _historyDirty = true;
       }
     }
@@ -141,8 +205,21 @@ class MonitorController extends ChangeNotifier {
   void _append(List<double> list, double value) {
     if (!value.isFinite) return;
     list.add(value);
-    if (list.length > _historyCap) list.removeAt(0);
+    if (list.length > historyCap) list.removeAt(0);
     _historyDirty = true;
+  }
+
+  /// Drops every retained graph sample and persists the empty history.
+  void clearHistory() {
+    history.clear();
+    fanRpmHistory.clear();
+    fanTargetHistory.clear();
+    cpuLoadHistory.clear();
+    cpuMhzHistory.clear();
+    memHistory.clear();
+    _historyDirty = false;
+    _saveHistory();
+    notifyListeners();
   }
 
   void _ensureSettings() {

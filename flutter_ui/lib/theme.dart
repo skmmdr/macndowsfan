@@ -129,6 +129,59 @@ ThemeData buildTheme() {
         textStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
       ),
     ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: AppColors.card,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: const BorderSide(color: AppColors.border),
+      ),
+      titleTextStyle: const TextStyle(
+        fontSize: 16,
+        fontWeight: FontWeight.w700,
+        color: AppColors.text,
+      ),
+      contentTextStyle: const TextStyle(
+        fontSize: 12,
+        color: AppColors.muted,
+        height: 1.5,
+      ),
+    ),
+    popupMenuTheme: PopupMenuThemeData(
+      color: AppColors.card2,
+      surfaceTintColor: Colors.transparent,
+      elevation: 12,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: const BorderSide(color: AppColors.border),
+      ),
+      textStyle: const TextStyle(fontSize: 12, color: AppColors.text),
+    ),
+    tabBarTheme: const TabBarThemeData(
+      labelColor: AppColors.accent,
+      unselectedLabelColor: AppColors.muted,
+      indicatorColor: AppColors.accent,
+      dividerColor: AppColors.border,
+      labelStyle: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
+      unselectedLabelStyle: TextStyle(
+        fontSize: 11.5,
+        fontWeight: FontWeight.w500,
+      ),
+    ),
+    snackBarTheme: SnackBarThemeData(
+      backgroundColor: AppColors.card2,
+      contentTextStyle: const TextStyle(
+        fontSize: 11.5,
+        color: AppColors.text,
+      ),
+      behavior: SnackBarBehavior.floating,
+      elevation: 12,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: const BorderSide(color: AppColors.border),
+      ),
+    ),
     scrollbarTheme: ScrollbarThemeData(
       thumbColor: WidgetStatePropertyAll(
         AppColors.muted.withValues(alpha: 0.35),

@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../history_stats.dart';
 import '../models.dart';
 import '../theme.dart';
 import 'glass_card.dart';
@@ -43,6 +44,7 @@ class SensorCard extends StatelessWidget {
     this.accent = AppColors.accent,
     this.hero = false,
     this.badge,
+    this.sampleSeconds = 1,
   });
 
   final TempReading reading;
@@ -52,11 +54,19 @@ class SensorCard extends StatelessWidget {
   final Color accent;
   final bool hero;
   final String? badge;
+  final double sampleSeconds;
 
   @override
   Widget build(BuildContext context) {
     final color = tempColor(reading.value);
     final value = reading.value;
+    final data = history.length > 72
+        ? history.sublist(history.length - 72)
+        : history;
+    final stats = SeriesStats.of(
+      data,
+      sampleSeconds: sampleSeconds,
+    );
     final content = GlassCard(
       hoverable: onTap != null,
       highlight: selected,
@@ -183,17 +193,12 @@ class SensorCard extends StatelessWidget {
             height: hero ? 64 : 38,
             showRange: hero,
           ),
-          if (selected) ...[
-            const SizedBox(height: 6),
-            Text(
-              'Driving fan curve',
-              style: TextStyle(
-                fontSize: 9.5,
-                color: color.withValues(alpha: 0.9),
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
+          const SizedBox(height: 6),
+          _SensorFooter(
+            stats: stats,
+            selected: selected,
+            color: color,
+          ),
         ],
       ),
     );
@@ -230,6 +235,99 @@ class SensorCard extends StatelessWidget {
     if (key.startsWith('TL')) return Icons.monitor_rounded;
     if (key.startsWith('Tb')) return Icons.bolt_rounded;
     return Icons.thermostat_rounded;
+  }
+}
+
+class _SensorFooter extends StatelessWidget {
+  const _SensorFooter({
+    required this.stats,
+    required this.selected,
+    required this.color,
+  });
+
+  final SeriesStats? stats;
+  final bool selected;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final stats = this.stats;
+    return SizedBox(
+      height: 13,
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              stats == null
+                  ? 'collecting samples…'
+                  : 'min ${stats.min.toStringAsFixed(1)} · '
+                        'avg ${stats.avg.toStringAsFixed(1)} · '
+                        'max ${stats.max.toStringAsFixed(1)}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 8.2, color: AppColors.muted),
+            ),
+          ),
+          if (selected)
+            Tooltip(
+              message:
+                  'This sensor drives the fan curve.\n'
+                  'Right-click for full history.',
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(4),
+                  border: Border.all(color: color.withValues(alpha: 0.25)),
+                ),
+                child: Text(
+                  'CURVE',
+                  style: TextStyle(
+                    fontSize: 7,
+                    letterSpacing: 0.6,
+                    fontWeight: FontWeight.w800,
+                    color: color,
+                  ),
+                ),
+              ),
+            )
+          else if (stats != null && stats.count > 2)
+            Tooltip(
+              message:
+                  'Change over the last ${formatSpanSeconds(stats.spanSeconds)}',
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    stats.perMinute > 0
+                        ? Icons.arrow_upward_rounded
+                        : stats.perMinute < 0
+                        ? Icons.arrow_downward_rounded
+                        : Icons.remove_rounded,
+                    size: 9,
+                    color: _trendColor(stats.perMinute),
+                  ),
+                  const SizedBox(width: 1),
+                  Text(
+                    '${stats.perMinute.abs().toStringAsFixed(1)}°',
+                    style: TextStyle(
+                      fontSize: 7.5,
+                      fontWeight: FontWeight.w700,
+                      color: _trendColor(stats.perMinute),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Color _trendColor(double perMinute) {
+    if (perMinute > 0.05) return AppColors.amber;
+    if (perMinute < -0.05) return AppColors.green;
+    return AppColors.muted;
   }
 }
 

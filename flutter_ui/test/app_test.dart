@@ -1,9 +1,11 @@
 import 'dart:ffi' show Pointer, Void, nullptr;
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:macndowsfan/activity_store.dart';
 import 'package:macndowsfan/compact_monitor.dart';
 import 'package:macndowsfan/controller.dart';
 import 'package:macndowsfan/core_ffi.dart';
@@ -232,6 +234,120 @@ void main() {
     expect(find.text('MIN'), findsOneWidget);
     expect(find.text('AVG'), findsOneWidget);
     expect(find.text('MAX'), findsOneWidget);
+    expect(find.text('RANGE'), findsOneWidget);
+    expect(find.text('Export CSV'), findsOneWidget);
+    expect(find.text('retained 3s'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('session statistics opens and clears recorded history', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1180, 880);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final directory = Directory.systemTemp.createTempSync(
+      'macndowsfan_session_',
+    );
+    ActivityStore.storageDirectoryOverride = directory.path;
+    addTearDown(() {
+      ActivityStore.storageDirectoryOverride = null;
+      if (directory.existsSync()) directory.deleteSync(recursive: true);
+    });
+    final controller = makeController(FakeCore());
+    controller.history['TC0P'] = [50, 55, 60];
+    controller.history['TG0d'] = [60, 70, 80];
+    controller.fanRpmHistory[0] = [1200, 1250, 1300];
+    controller.fanTargetHistory[0] = [1200, 1200, 1200];
+    controller.cpuLoadHistory.addAll([10, 20, 30]);
+    controller.cpuMhzHistory.addAll([3200, 3300, 3400]);
+    controller.memHistory.addAll([25, 25, 25]);
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(),
+        home: Scaffold(
+          body: Dashboard(
+            controller: controller,
+            version: 'test',
+            onCompact: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    await tester.tap(find.byTooltip('Session statistics'));
+    await tester.pumpAndSettle();
+
+    final dialog = find.byType(Dialog);
+    expect(
+      find.descendant(of: dialog, matching: find.text('Temperatures')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: dialog, matching: find.text('HISTORY')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: dialog, matching: find.text('PEAK TEMP')),
+      findsOneWidget,
+    );
+
+    await tester.tap(
+      find.descendant(of: dialog, matching: find.text('Clear history')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Clear history'));
+    await tester.pumpAndSettle();
+
+    expect(controller.history, isEmpty);
+    expect(controller.fanRpmHistory, isEmpty);
+    expect(controller.cpuLoadHistory, isEmpty);
+    expect(find.text('Activity history cleared.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('fan graph menu opens RPM and target history', (tester) async {
+    tester.view.physicalSize = const Size(1180, 880);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final controller = makeController(FakeCore());
+    controller.fanRpmHistory[0] = [1200, 1250, 1300];
+    controller.fanTargetHistory[0] = [1200, 1200, 1200];
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(),
+        home: Scaffold(
+          body: Dashboard(
+            controller: controller,
+            version: 'test',
+            onCompact: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final trend = find.text('RPM TREND');
+    await tester.ensureVisible(trend);
+    await tester.pumpAndSettle();
+    await tester.tapAt(
+      tester.getCenter(trend),
+      buttons: kSecondaryButton,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('View full fan history'), findsOneWidget);
+
+    await tester.tap(find.text('View full fan history'));
+    await tester.pumpAndSettle();
+    expect(find.text('Main fan speed'), findsOneWidget);
+    expect(find.text('Actual'), findsOneWidget);
+    expect(find.text('Target'), findsOneWidget);
+    expect(find.text('Export CSV'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

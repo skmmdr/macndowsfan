@@ -4,13 +4,16 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import 'controller.dart';
+import 'history_stats.dart';
 import 'models.dart';
 import 'theme.dart';
 import 'widgets/activity_chart.dart';
 import 'widgets/fan_curve.dart';
 import 'widgets/fan_gauge.dart';
 import 'widgets/glass_card.dart';
+import 'widgets/history_dialog.dart';
 import 'widgets/sensor_card.dart';
+import 'widgets/session_stats_dialog.dart';
 import 'widgets/status_pill.dart';
 
 class Dashboard extends StatelessWidget {
@@ -83,6 +86,10 @@ class Dashboard extends StatelessWidget {
                                                 controller: controller,
                                               ),
                                               const SizedBox(height: 16),
+                                              _SessionPanel(
+                                                controller: controller,
+                                              ),
+                                              const SizedBox(height: 16),
                                               _SystemPanel(
                                                 controller: controller,
                                               ),
@@ -99,6 +106,8 @@ class Dashboard extends StatelessWidget {
                                       _FanColumn(controller: controller),
                                       const SizedBox(height: 14),
                                       _SensorsPanel(controller: controller),
+                                      const SizedBox(height: 16),
+                                      _SessionPanel(controller: controller),
                                       const SizedBox(height: 16),
                                       _SystemPanel(controller: controller),
                                     ],
@@ -272,6 +281,12 @@ class _Header extends StatelessWidget {
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
+              IconButton(
+                tooltip: 'Session statistics',
+                onPressed: () => showSessionStatsDialog(context, controller),
+                icon: const Icon(Icons.query_stats_rounded, size: 18),
+                visualDensity: VisualDensity.compact,
+              ),
               IconButton(
                 tooltip: 'Compact widget',
                 onPressed: onCompact,
@@ -470,9 +485,7 @@ class _FanColumn extends StatelessWidget {
     final rpmHistory = controller.fanRpmHistory[fan.index] ?? const <double>[];
     final unavailableReasons = <String>{
       for (final profile in FanProfile.values)
-        if (controller.profileUnavailableReason(index, profile)
-            case final reason?)
-          reason,
+        ?controller.profileUnavailableReason(index, profile),
     };
 
     return Column(
@@ -566,11 +579,23 @@ class _FanColumn extends StatelessWidget {
                 size: 204,
               ),
               const SizedBox(height: 8),
-              _RpmTrend(
-                history: rpmHistory,
-                target: fan.target,
-                minRpm: lo,
-                maxRpm: hi,
+              Tooltip(
+                message: 'Right-click for the full fan history',
+                child: GestureDetector(
+                  onSecondaryTapUp: (details) => _showFanMenu(
+                    context,
+                    details.globalPosition,
+                    fan,
+                    controller,
+                  ),
+                  child: _RpmTrend(
+                    history: rpmHistory,
+                    target: fan.target,
+                    minRpm: lo,
+                    maxRpm: hi,
+                    sampleSeconds: controller.sampleSeconds,
+                  ),
+                ),
               ),
             ],
           ),
@@ -594,7 +619,7 @@ class _FanColumn extends StatelessWidget {
             Expanded(
               child: _StatTile(
                 icon: Icons.local_fire_department_rounded,
-                label: 'PEAK TEMP',
+                label: 'HOTTEST NOW',
                 value: peak == null ? '—' : peak.toStringAsFixed(0),
                 unit: '°C',
                 accent: tempColor(peak),
@@ -1052,7 +1077,7 @@ class _SensorsPanel extends StatelessWidget {
             ),
             _Chip('${temps.length}'),
             const Text(
-              'click a card to follow it',
+              'click a card to follow it · right-click for history',
               style: TextStyle(fontSize: 10.5, color: AppColors.muted),
             ),
           ],
@@ -1091,7 +1116,7 @@ class _SensorsPanel extends StatelessWidget {
                       height: _sensorSlotHeight,
                       child: Tooltip(
                         message:
-                            '${sensorHint(t.key)}\n\nClick to follow ${t.label}',
+                            '${sensorHint(t.key)}\n\nClick to follow ${t.label} · right-click for history',
                         child: GestureDetector(
                           onSecondaryTapUp: (details) => _showSensorMenu(
                             context,
@@ -1106,6 +1131,7 @@ class _SensorsPanel extends StatelessWidget {
                             hero: false,
                             badge: t.key == hottest?.key ? 'HOTTEST' : null,
                             selected: following(t),
+                            sampleSeconds: controller.sampleSeconds,
                             onTap: () => follow(t),
                           ),
                         ),
@@ -1122,6 +1148,233 @@ class _SensorsPanel extends StatelessWidget {
 
 /// Fixed height for every sensor slot so sparkline graphs never resize or move.
 const double _sensorSlotHeight = 150;
+
+/// Compact session-wide statistics strip above the system monitor.
+class _SessionPanel extends StatelessWidget {
+  const _SessionPanel({required this.controller});
+
+  final MonitorController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final snapshot = controller.snapshot;
+    final peak = controller.peakTemperature;
+    final fanIndex = controller.selectedFan
+        .clamp(0, math.max(0, snapshot.fans.length - 1))
+        .toInt();
+    final fan = snapshot.fans.isEmpty ? null : snapshot.fans[fanIndex];
+    final fanStats = fan == null
+        ? null
+        : SeriesStats.of(
+            controller.fanRpmHistory[fan.index] ?? const [],
+            window: 600,
+            sampleSeconds: controller.sampleSeconds,
+          );
+    final cpuStats = SeriesStats.of(
+      controller.cpuLoadHistory,
+      window: 600,
+      sampleSeconds: controller.sampleSeconds,
+    );
+    final memStats = SeriesStats.of(
+      controller.memHistory,
+      window: 600,
+      sampleSeconds: controller.sampleSeconds,
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            const Icon(
+              Icons.insights_rounded,
+              size: 17,
+              color: AppColors.muted,
+            ),
+            const Text(
+              'Session statistics',
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+            ),
+            _Chip('last ${formatSpanSeconds(controller.retainedSeconds)}'),
+            TextButton.icon(
+              onPressed: () => showSessionStatsDialog(context, controller),
+              icon: const Icon(Icons.open_in_new_rounded, size: 13),
+              label: const Text('Details'),
+              style: TextButton.styleFrom(
+                foregroundColor: AppColors.accent,
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                textStyle: const TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        GlassCard(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+          radius: 16,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: _SessionStat(
+                  icon: Icons.local_fire_department_rounded,
+                  label: 'PEAK TEMP',
+                  value: peak?.value?.toStringAsFixed(1) ?? '—',
+                  unit: '°C',
+                  caption: peak?.label ?? 'no sensors',
+                  color: tempColor(peak?.value),
+                ),
+              ),
+              const _StatDivider(),
+              Expanded(
+                child: _SessionStat(
+                  icon: Icons.air_rounded,
+                  label: 'AVG FAN',
+                  value: fanStats == null ? '—' : fanStats.avg.round().toString(),
+                  unit: 'RPM',
+                  caption: fan == null
+                      ? 'no fan'
+                      : '${fan.name} · ${formatSpanSeconds(fanStats?.spanSeconds ?? 0)}',
+                  color: AppColors.accent,
+                ),
+              ),
+              const _StatDivider(),
+              Expanded(
+                child: _SessionStat(
+                  icon: Icons.memory_rounded,
+                  label: 'AVG CPU',
+                  value: cpuStats == null ? '—' : cpuStats.avg.round().toString(),
+                  unit: '%',
+                  caption: cpuStats == null
+                      ? 'no samples'
+                      : 'load · ${formatSpanSeconds(cpuStats.spanSeconds)}',
+                  color: AppColors.cyan,
+                ),
+              ),
+              const _StatDivider(),
+              Expanded(
+                child: _SessionStat(
+                  icon: Icons.developer_board_rounded,
+                  label: 'MEMORY',
+                  value: memStats == null ? '—' : memStats.avg.round().toString(),
+                  unit: '%',
+                  caption: memStats == null
+                      ? 'no samples'
+                      : 'used · ${formatSpanSeconds(memStats.spanSeconds)}',
+                  color: AppColors.green,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _SessionStat extends StatelessWidget {
+  const _SessionStat({
+    required this.icon,
+    required this.label,
+    required this.value,
+    required this.unit,
+    required this.caption,
+    required this.color,
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+  final String unit;
+  final String caption;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(icon, size: 11, color: color),
+            const SizedBox(width: 4),
+            Expanded(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 8,
+                  letterSpacing: 0.9,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.muted,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 3),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: RichText(
+            text: TextSpan(
+              children: [
+                TextSpan(
+                  text: value,
+                  style: TextStyle(
+                    fontSize: 18,
+                    height: 1,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.3,
+                    color: color,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+                TextSpan(
+                  text: ' $unit',
+                  style: const TextStyle(
+                    fontSize: 8.5,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.muted,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          caption,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 8.5, color: AppColors.muted),
+        ),
+      ],
+    );
+  }
+}
+
+class _StatDivider extends StatelessWidget {
+  const _StatDivider();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 1,
+      height: 40,
+      margin: const EdgeInsets.symmetric(horizontal: 8),
+      color: AppColors.border.withValues(alpha: 0.7),
+    );
+  }
+}
 
 class _StatTile extends StatelessWidget {
   const _StatTile({
@@ -1223,7 +1476,9 @@ class _Footer extends StatelessWidget {
         const SizedBox(width: 4),
         Expanded(
           child: Text(
-            'SMC ${controller.snapshot.modeStyle ?? 'connected'}',
+            'SMC ${controller.snapshot.modeStyle ?? 'connected'} · '
+            'up ${formatUptimeShort(controller.uptime)} · '
+            '${formatSampleCount(controller.retainedSamples)} samples',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontSize: 10, color: AppColors.muted),
@@ -1510,15 +1765,22 @@ class _RpmTrend extends StatelessWidget {
     required this.target,
     required this.minRpm,
     required this.maxRpm,
+    required this.sampleSeconds,
   });
 
   final List<double> history;
   final double? target;
   final double minRpm;
   final double maxRpm;
+  final double sampleSeconds;
 
   @override
   Widget build(BuildContext context) {
+    final stats = SeriesStats.of(
+      history,
+      window: 600,
+      sampleSeconds: sampleSeconds,
+    );
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
@@ -1542,11 +1804,20 @@ class _RpmTrend extends StatelessWidget {
                 ),
               ),
               const Spacer(),
+              if (stats != null)
+                Text(
+                  'avg ${stats.avg.round()} · max ${stats.max.round()}',
+                  style: const TextStyle(
+                    fontSize: 8.5,
+                    color: AppColors.muted,
+                  ),
+                ),
+              if (stats != null && target != null) const SizedBox(width: 6),
               if (target != null)
                 Text(
                   'target ${target!.round()}',
                   style: const TextStyle(
-                    fontSize: 9.5,
+                    fontSize: 8.5,
                     color: AppColors.accent2,
                   ),
                 ),
@@ -1721,19 +1992,25 @@ class _SystemPanel extends StatelessWidget {
         label: 'CPU LOAD',
         value: hasCpu ? '${m.cpuLoad.toStringAsFixed(0)}%' : '—',
         caption: hasCpu ? '${m.cpuCount} logical cores' : 'unavailable',
+        subtitle: 'Host CPU load across all logical cores',
         history: controller.cpuLoadHistory,
         color: AppColors.cyan,
         unit: '%',
         title: 'CPU load',
+        sampleSeconds: controller.sampleSeconds,
+        controller: controller,
       ),
       _MetricCard(
         label: 'CPU CLOCK',
         value: hasClock ? m.cpuMhz.toStringAsFixed(0) : '—',
         caption: hasClock ? 'MHz current' : 'unavailable',
+        subtitle: 'Current CPU frequency measured through PDH',
         history: controller.cpuMhzHistory,
         color: AppColors.accent2,
         unit: 'MHz',
         title: 'CPU clock speed',
+        sampleSeconds: controller.sampleSeconds,
+        controller: controller,
       ),
       _MetricCard(
         label: 'MEMORY',
@@ -1741,10 +2018,13 @@ class _SystemPanel extends StatelessWidget {
         caption: hasMem
             ? 'of ${(m.memTotalMb / 1024).toStringAsFixed(1)} GB (${m.memPercent.toStringAsFixed(0)}%)'
             : 'unavailable',
+        subtitle: 'Physical memory currently in use',
         history: controller.memHistory,
         color: AppColors.green,
         unit: '%',
         title: 'Memory usage',
+        sampleSeconds: controller.sampleSeconds,
+        controller: controller,
       ),
     ];
 
@@ -1805,78 +2085,124 @@ class _MetricCard extends StatelessWidget {
     required this.label,
     required this.value,
     required this.caption,
+    required this.subtitle,
     required this.history,
     required this.color,
     required this.unit,
     required this.title,
+    required this.sampleSeconds,
+    required this.controller,
   });
 
   final String label;
   final String value;
   final String caption;
+  final String subtitle;
   final List<double> history;
   final Color color;
   final String unit;
   final String title;
+  final double sampleSeconds;
+  final MonitorController controller;
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onSecondaryTapUp: (details) =>
-          _showMetricMenu(context, details.globalPosition, this),
-      child: GlassCard(
-        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-        radius: 16,
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color.lerp(AppColors.card2, color, 0.10)!, AppColors.card],
+    final stats = SeriesStats.of(
+      history,
+      window: 600,
+      sampleSeconds: sampleSeconds,
+    );
+    return Tooltip(
+      message: 'Right-click for full history and session statistics',
+      child: GestureDetector(
+        onSecondaryTapUp: (details) => _showMetricMenu(
+          context,
+          details.globalPosition,
+          this,
+          controller,
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    label,
-                    style: const TextStyle(
-                      fontSize: 9.5,
-                      letterSpacing: 1,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.muted,
+        child: GlassCard(
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+          radius: 16,
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color.lerp(AppColors.card2, color, 0.10)!, AppColors.card],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      label,
+                      style: const TextStyle(
+                        fontSize: 9.5,
+                        letterSpacing: 1,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.muted,
+                      ),
                     ),
                   ),
-                ),
-                Text(
-                  value,
-                  style: TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.3,
-                    color: color,
-                    fontFeatures: const [FontFeature.tabularFigures()],
+                  Text(
+                    value,
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.3,
+                      color: color,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 2),
-            Text(
-              caption,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 9.5, color: AppColors.muted),
-            ),
-            const SizedBox(height: 8),
-            Expanded(
-              child: ActivitySparkline(
-                history: history,
-                color: color,
-                height: 44,
-                showRange: true,
+                ],
               ),
-            ),
-          ],
+              const SizedBox(height: 2),
+              Text(
+                caption,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 9.5, color: AppColors.muted),
+              ),
+              const SizedBox(height: 8),
+              Expanded(
+                child: ActivitySparkline(
+                  history: history,
+                  color: color,
+                  height: 44,
+                  showRange: true,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      stats == null
+                          ? 'collecting samples…'
+                          : 'min ${stats.min.toStringAsFixed(0)} · '
+                                'avg ${stats.avg.toStringAsFixed(0)} · '
+                                'max ${stats.max.toStringAsFixed(0)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 8.2,
+                        color: AppColors.muted,
+                      ),
+                    ),
+                  ),
+                  if (stats != null)
+                    Text(
+                      formatSpanSeconds(stats.spanSeconds),
+                      style: const TextStyle(
+                        fontSize: 8,
+                        color: AppColors.muted,
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -1909,12 +2235,19 @@ Future<void> _showSensorMenu(
   );
   if (selected == 'history') {
     if (!context.mounted) return;
-    await _showHistoryDialog(
+    await showHistoryDialog(
       context,
-      title: '${reading.label} (${reading.key})',
-      history: controller.history[reading.key] ?? const [],
-      color: tempColor(reading.value),
+      title: '${reading.label} temperature',
+      subtitle: '${reading.key} · SMC sensor',
+      series: [
+        HistorySeries(
+          label: reading.label,
+          data: controller.history[reading.key] ?? const [],
+          color: tempColor(reading.value),
+        ),
+      ],
       unit: '°C',
+      sampleSeconds: controller.sampleSeconds,
     );
   } else if (selected == 'follow') {
     controller.setSensor(controller.selectedFan, reading.key);
@@ -1926,6 +2259,7 @@ Future<void> _showMetricMenu(
   BuildContext context,
   Offset position,
   _MetricCard card,
+  MonitorController controller,
 ) async {
   final selected = await showMenu<String>(
     context: context,
@@ -1940,43 +2274,86 @@ Future<void> _showMetricMenu(
         value: 'history',
         child: Text('View full ${card.title} history'),
       ),
+      const PopupMenuItem(
+        value: 'stats',
+        child: Text('Open session statistics'),
+      ),
     ],
   );
   if (selected == 'history') {
     if (!context.mounted) return;
-    await _showHistoryDialog(
+    await showHistoryDialog(
       context,
       title: card.title,
-      history: card.history,
-      color: card.color,
+      subtitle: card.subtitle,
+      series: [
+        HistorySeries(
+          label: card.title,
+          data: card.history,
+          color: card.color,
+        ),
+      ],
       unit: card.unit,
+      sampleSeconds: controller.sampleSeconds,
     );
+  } else if (selected == 'stats') {
+    if (!context.mounted) return;
+    await showSessionStatsDialog(context, controller);
   }
 }
 
-Future<void> _showHistoryDialog(
-  BuildContext context, {
-  required String title,
-  required List<double> history,
-  required Color color,
-  String unit = '',
-}) {
-  return showDialog<void>(
+Future<void> _showFanMenu(
+  BuildContext context,
+  Offset position,
+  FanReading fan,
+  MonitorController controller,
+) async {
+  final selected = await showMenu<String>(
     context: context,
-    builder: (dialogContext) => AlertDialog(
-      title: Text(title),
-      content: SizedBox(
-        width: 720,
-        child: HistoryChart(history: history, color: color, unit: unit),
+    position: RelativeRect.fromLTRB(
+      position.dx,
+      position.dy,
+      position.dx,
+      position.dy,
+    ),
+    items: [
+      const PopupMenuItem(
+        value: 'history',
+        child: Text('View full fan history'),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(dialogContext).pop(),
-          child: const Text('Close'),
+      const PopupMenuItem(
+        value: 'stats',
+        child: Text('Open session statistics'),
+      ),
+    ],
+  );
+  if (selected == 'history') {
+    if (!context.mounted) return;
+    await showHistoryDialog(
+      context,
+      title: '${fan.name} fan speed',
+      subtitle: 'Actual RPM compared with the commanded target',
+      series: [
+        HistorySeries(
+          label: 'Target',
+          data: controller.fanTargetHistory[fan.index] ?? const [],
+          color: AppColors.accent2,
+          dashed: true,
+          fill: false,
+        ),
+        HistorySeries(
+          label: 'Actual',
+          data: controller.fanRpmHistory[fan.index] ?? const [],
+          color: AppColors.accent,
         ),
       ],
-    ),
-  );
+      unit: 'RPM',
+      sampleSeconds: controller.sampleSeconds,
+    );
+  } else if (selected == 'stats') {
+    if (!context.mounted) return;
+    await showSessionStatsDialog(context, controller);
+  }
 }
 
 class _ValueChip extends StatelessWidget {
