@@ -363,12 +363,13 @@ The IOCTL protocol and the `\\.\APPLESMC` device were recovered from
 | `0x0022000C` | `u32 key` | `u8 size, u8 type[4], u8 attrs` |
 | `0x00220020` | — | 1 byte (init/wake) |
 
-iMac14,2 uses a single fan (`Main`) and the global `FS! ` forced bitmask. Fan
-keys: `FNum`, `F<i>ID`, `F<i>Ac`, `F<i>Mn`, `F<i>Mx`, `F<i>Tg`; per-fan `F<i>Md`
-is used on Macs that have it. If a counted fan's per-fan mode key cannot be
-verified, the app reports an error rather than assuming a shared key. Encodings:
-`fpe2` (14.2 fixed point), `flt ` (big-endian IEEE-754), `sp78` (8.8 signed
-temperatures).
+iMac14,2 uses a single fan (`Main`) and the global `FS!` forced bitmask (the
+fourth character of that SMC key is a space). Fan keys: `FNum`, `F<i>ID`,
+`F<i>Ac`, `F<i>Mn`, `F<i>Mx`, `F<i>Tg`; per-fan `F<i>Md` is used on Macs that
+have it. If a counted fan's per-fan mode key cannot be verified, the app reports
+an error rather than assuming a shared key. Encodings: `fpe2` (14.2 fixed
+point), `flt` (big-endian IEEE-754, with a trailing space in the SMC key), and
+`sp78` (8.8 signed temperatures).
 
 ### Temperature sensor audit (iMac14,2)
 
